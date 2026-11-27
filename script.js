@@ -1,6 +1,20 @@
 // State Management
+const BCV_PRIMARY_URL = 'https://rates.dolarvzla.com/bcv/current.json';
+const BCV_USD_API_URL = 'https://ve.dolarapi.com/v1/dolares/oficial';
+const BCV_EUR_API_URL = 'https://ve.dolarapi.com/v1/euros/oficial';
 let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
 let debts = JSON.parse(localStorage.getItem('debts')) || [];
+const rawBcvData = JSON.parse(localStorage.getItem('bcvRateData'));
+let bcvRateData = rawBcvData
+    ? {
+        usdRate: rawBcvData.usdRate ?? rawBcvData.rate ?? null,
+        eurRate: rawBcvData.eurRate ?? null,
+        updatedAt: rawBcvData.updatedAt ?? null,
+        lastCheckedDate: rawBcvData.lastCheckedDate ?? null,
+        isManual: Boolean(rawBcvData.isManual)
+    }
+    : null;
+let lastDashboardTotals = { balance: 0, income: 0, expenses: 0, totalDebt: 0 };
 let filterDate = ''; // YYYY-MM-DD
 let searchText = ''; 
 let flowChartInstance = null;
@@ -11,6 +25,13 @@ const balanceEl = document.getElementById('balance');
 const incomeEl = document.getElementById('total-income');
 const expenseEl = document.getElementById('total-expenses');
 const debtEl = document.getElementById('total-debt');
+const balanceVesEl = document.getElementById('balance-ves');
+const incomeVesEl = document.getElementById('income-ves');
+const expensesVesEl = document.getElementById('expenses-ves');
+const debtVesEl = document.getElementById('debt-ves');
+const bcvRateValueEl = document.getElementById('bcv-rate-value');
+const bcvRefreshBtn = document.getElementById('bcv-refresh-btn');
+const bcvEditBtn = document.getElementById('bcv-edit-btn');
 const transactionList = document.getElementById('transaction-list');
 const debtList = document.getElementById('debt-list');
 const transactionForm = document.getElementById('transaction-form');
@@ -47,6 +68,171 @@ function formatCurrency(num) {
     }).format(num);
 }
 
+// Format Venezuelan Bolívares (VES)
+function formatVES(amountUsd) {
+    if (!bcvRateData || !bcvRateData.usdRate) return 'Bs. --';
+    const amountVes = amountUsd * bcvRateData.usdRate;
+    const absRounded = Math.abs(amountVes) < 0.005 ? 0 : Math.abs(amountVes);
+    const formatted = new Intl.NumberFormat('es-VE', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(absRounded);
+    const sign = amountVes <= -0.005 ? '-' : '';
+    return `${sign}Bs. ${formatted}`;
+}
+
+function formatEUR(amountEur) {
+    const formatted = new Intl.NumberFormat('de-DE', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(amountEur);
+    return `€${formatted}`;
+}
+
+function convertEurToUsd(amountEur) {
+    if (!bcvRateData?.usdRate || !bcvRateData?.eurRate) return null;
+    const usd = amountEur * (bcvRateData.eurRate / bcvRateData.usdRate);
+    return Math.round(usd * 100) / 100;
+}
+
+function getOriginalCurrencyBadge(t) {
+    if (t.originalCurrency === 'EUR' && t.originalAmount) {
+        return `<span class="currency-tag">${formatEUR(t.originalAmount)}</span>`;
+    }
+    return '';
+}
+
+function formatRateCompact(rate) {
+    return new Intl.NumberFormat('es-VE', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(rate);
+}
+
+function updateBcvBadge(statusText = null) {
+    const bcvBadgeEl = document.getElementById('bcv-badge');
+    if (statusText) {
+        bcvRateValueEl.innerText = statusText;
+        return;
+    }
+    if (!bcvRateData || !bcvRateData.usdRate) {
+        bcvRateValueEl.innerText = 'Sin tasa';
+        return;
+    }
+    const usdText = `$ Bs. ${formatRateCompact(bcvRateData.usdRate)}`;
+    const eurText = bcvRateData.eurRate ? ` · € Bs. ${formatRateCompact(bcvRateData.eurRate)}` : '';
+    bcvRateValueEl.innerText = bcvRateData.isManual
+        ? `${usdText}${eurText} (Manual)`
+        : `${usdText}${eurText}`;
+    if (bcvBadgeEl) {
+        const eurFull = bcvRateData.eurRate ? ` | EUR: ${bcvRateData.eurRate}` : '';
+        const dateInfo = bcvRateData.updatedAt ? ` | Fecha valor: ${bcvRateData.updatedAt}` : '';
+        bcvBadgeEl.title = `Tasa oficial BCV — USD: ${bcvRateData.usdRate}${eurFull}${dateInfo}`;
+    }
+}
+
+function updateVESDisplay() {
+    balanceVesEl.innerText = formatVES(lastDashboardTotals.balance);
+    incomeVesEl.innerText = formatVES(lastDashboardTotals.income);
+    expensesVesEl.innerText = formatVES(lastDashboardTotals.expenses);
+    debtVesEl.innerText = formatVES(lastDashboardTotals.totalDebt);
+}
+
+async function fetchPrimaryBcvRates() {
+    const response = await fetch(BCV_PRIMARY_URL, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const usdRate = parseFloat(data?.current?.usd);
+    const eurRate = parseFloat(data?.current?.eur);
+    if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) {
+        throw new Error('Tasas inválidas en fuente principal');
+    }
+    return {
+        usdRate,
+        eurRate,
+        updatedAt: data?.current?.date || getLocalDateString()
+    };
+}
+
+async function fetchSingleRate(url) {
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const rate = parseFloat(data.promedio ?? data.venta ?? data.compra);
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('Tasa inválida');
+    return { rate, updatedAt: data.fechaActualizacion || new Date().toISOString() };
+}
+
+async function fetchBcvRate(forceAuto = false) {
+    if (bcvRateData?.isManual && !forceAuto) {
+        updateBcvBadge();
+        updateVESDisplay();
+        updateEurPreview();
+        return;
+    }
+
+    bcvRefreshBtn.classList.add('spinning');
+    if (!bcvRateData?.usdRate) {
+        updateBcvBadge('Cargando...');
+    }
+
+    try {
+        let nextUsd = null;
+        let nextEur = null;
+        let updatedAt = null;
+
+        try {
+            const primary = await fetchPrimaryBcvRates();
+            nextUsd = primary.usdRate;
+            nextEur = primary.eurRate;
+            updatedAt = primary.updatedAt;
+        } catch {
+            const [usdRes, eurRes] = await Promise.allSettled([
+                fetchSingleRate(BCV_USD_API_URL),
+                fetchSingleRate(BCV_EUR_API_URL)
+            ]);
+            nextUsd = usdRes.status === 'fulfilled' ? usdRes.value.rate : bcvRateData?.usdRate ?? null;
+            nextEur = eurRes.status === 'fulfilled' ? eurRes.value.rate : bcvRateData?.eurRate ?? null;
+            updatedAt = (usdRes.status === 'fulfilled' ? usdRes.value.updatedAt : null) || getLocalDateString();
+        }
+
+        if (!nextUsd && !nextEur) {
+            throw new Error('No se pudieron obtener las tasas');
+        }
+
+        bcvRateData = {
+            usdRate: nextUsd,
+            eurRate: nextEur,
+            updatedAt,
+            lastCheckedDate: getLocalDateString(),
+            isManual: false
+        };
+        localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
+        updateBcvBadge();
+        updateVESDisplay();
+        updateEurPreview();
+    } catch {
+        if (bcvRateData?.usdRate) {
+            updateBcvBadge();
+            updateVESDisplay();
+            updateEurPreview();
+        } else {
+            updateBcvBadge('Sin conexión');
+            updateVESDisplay();
+        }
+    } finally {
+        bcvRefreshBtn.classList.remove('spinning');
+    }
+}
+
+// Get current local date in YYYY-MM-DD format
+function getLocalDateString(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
 // Update Dashboard
 function updateUI() {
     // Transactions calculations
@@ -64,10 +250,12 @@ function updateUI() {
     const totalDebt = debts.reduce((acc, d) => acc + d.amount, 0);
 
     // Update Cards
+    lastDashboardTotals = { balance, income, expenses, totalDebt };
     balanceEl.innerText = formatCurrency(balance);
     incomeEl.innerText = formatCurrency(income);
     expenseEl.innerText = formatCurrency(expenses);
     debtEl.innerText = formatCurrency(totalDebt);
+    updateVESDisplay();
 
     // Render Lists and Selectors
     renderTransactions();
@@ -196,7 +384,7 @@ function renderTransactions() {
         item.innerHTML = `
             <div class="item-info">
                 <h4>${t.desc}</h4>
-                <p>${new Date(t.date + 'T00:00:00').toLocaleDateString()}</p>
+                <p>${new Date(t.date + 'T00:00:00').toLocaleDateString()}${getOriginalCurrencyBadge(t)}</p>
             </div>
             <div style="display: flex; align-items: center; gap: 1rem;">
                 <span class="item-amount ${t.type === 'income' ? 'plus' : 'minus'}">
@@ -236,25 +424,67 @@ function renderDebts() {
     });
 }
 
+const amountInputEl = document.getElementById('amount');
+const currencySelectEl = document.getElementById('currency');
+const eurPreviewEl = document.getElementById('eur-preview');
+
+function updateEurPreview() {
+    if (!eurPreviewEl || !currencySelectEl) return;
+    if (currencySelectEl.value !== 'EUR') {
+        eurPreviewEl.style.display = 'none';
+        eurPreviewEl.classList.remove('error');
+        return;
+    }
+
+    const rawAmount = parseFloat(amountInputEl.value) || 0;
+    if (!bcvRateData?.usdRate || !bcvRateData?.eurRate) {
+        eurPreviewEl.classList.add('error');
+        eurPreviewEl.innerText = 'Sin tasa BCV para convertir €. Verifica tu conexión o ajústala arriba.';
+        eurPreviewEl.style.display = 'block';
+        return;
+    }
+
+    eurPreviewEl.classList.remove('error');
+    const convertedUsd = convertEurToUsd(rawAmount);
+    eurPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD (${formatVES(convertedUsd)})`;
+    eurPreviewEl.style.display = 'block';
+}
+
+amountInputEl.addEventListener('input', updateEurPreview);
+currencySelectEl.addEventListener('change', updateEurPreview);
+
 // Add Transaction
 transactionForm.addEventListener('submit', (e) => {
     e.preventDefault();
     
-    // Get date in local YYYY-MM-DD format
-    const now = new Date();
-    const localDate = now.toISOString().split('T')[0];
+    const localDate = getLocalDateString();
+    const rawAmount = parseFloat(amountInputEl.value);
+    const currency = currencySelectEl.value;
+
+    let finalUsdAmount = rawAmount;
+    if (currency === 'EUR') {
+        const converted = convertEurToUsd(rawAmount);
+        if (converted === null) {
+            updateEurPreview();
+            return;
+        }
+        finalUsdAmount = converted;
+    }
     
     const newTransaction = {
         desc: document.getElementById('desc').value,
-        amount: parseFloat(document.getElementById('amount').value),
+        amount: finalUsdAmount,
         type: document.getElementById('type').value,
-        date: localDate
+        date: localDate,
+        originalCurrency: currency,
+        ...(currency === 'EUR' ? { originalAmount: rawAmount } : {})
     };
     
     transactions.push(newTransaction);
     saveData();
     updateUI();
     transactionForm.reset();
+    updateEurPreview();
 });
 
 // Add Debt
@@ -283,8 +513,7 @@ document.getElementById('payment-form').addEventListener('submit', (e) => {
     if (debtIndex === "" || isNaN(amountToPay)) return;
     
     const debt = debts[debtIndex];
-    const now = new Date();
-    const localDate = now.toISOString().split('T')[0];
+    const localDate = getLocalDateString();
     
     // 1. Decrease debt
     debt.amount -= amountToPay;
@@ -310,22 +539,64 @@ document.getElementById('payment-form').addEventListener('submit', (e) => {
 });
 
 // Filter Handlers
-document.getElementById('date-filter').addEventListener('change', (e) => {
+const dateFilterEl = document.getElementById('date-filter');
+const searchInputEl = document.getElementById('search-input');
+
+dateFilterEl.addEventListener('click', () => {
+    if (typeof dateFilterEl.showPicker === 'function') {
+        try {
+            dateFilterEl.showPicker();
+        } catch {
+            // Ignore browsers that block programmatic picker opening
+        }
+    }
+});
+
+dateFilterEl.addEventListener('change', (e) => {
     filterDate = e.target.value;
     renderTransactions();
 });
 
-document.getElementById('search-input').addEventListener('input', (e) => {
+searchInputEl.addEventListener('input', (e) => {
     searchText = e.target.value;
     renderTransactions();
 });
 
-document.getElementById('clear-filter').addEventListener('click', () => {
+const confirmModal = document.getElementById('confirm-modal');
+const confirmCancelBtn = document.getElementById('confirm-cancel');
+const confirmAcceptBtn = document.getElementById('confirm-accept');
+
+function resetFiltersAndRefresh() {
     filterDate = '';
     searchText = '';
-    document.getElementById('date-filter').value = '';
-    document.getElementById('search-input').value = '';
-    renderTransactions();
+    dateFilterEl.value = '';
+    searchInputEl.value = '';
+    updateUI();
+}
+
+function openConfirmModal() {
+    confirmModal.style.display = 'flex';
+}
+
+function closeConfirmModal() {
+    confirmModal.style.display = 'none';
+}
+
+document.getElementById('clear-filter').addEventListener('click', () => {
+    if (transactions.length > 0) {
+        openConfirmModal();
+        return;
+    }
+    resetFiltersAndRefresh();
+});
+
+confirmCancelBtn.addEventListener('click', closeConfirmModal);
+
+confirmAcceptBtn.addEventListener('click', () => {
+    transactions = [];
+    saveData();
+    closeConfirmModal();
+    resetFiltersAndRefresh();
 });
 
 // Delete Functions
@@ -385,7 +656,7 @@ function openDetailsModal(type) {
             
             row.innerHTML = `
                 <td>${new Date(t.date + 'T00:00:00').toLocaleDateString()}</td>
-                <td>${t.desc}</td>
+                <td>${t.desc}${getOriginalCurrencyBadge(t)}</td>
                 <td style="font-weight: 600; color: ${colorVar}">${sign}${formatCurrency(t.amount)}</td>
             `;
             tbody.appendChild(row);
@@ -445,13 +716,82 @@ function closeModal() {
     document.getElementById('details-modal').style.display = 'none';
 }
 
-// Close modal when clicking outside
-window.onclick = function(event) {
-    const modal = document.getElementById('details-modal');
-    if (event.target == modal) {
-        closeModal();
-    }
+const bcvModal = document.getElementById('bcv-modal');
+const bcvForm = document.getElementById('bcv-form');
+const bcvManualInput = document.getElementById('bcv-manual-input');
+const bcvManualEurInput = document.getElementById('bcv-manual-eur-input');
+const bcvAutoBtn = document.getElementById('bcv-auto-btn');
+const bcvCancelBtn = document.getElementById('bcv-cancel-btn');
+
+function openBcvModal() {
+    bcvManualInput.value = bcvRateData?.usdRate ? bcvRateData.usdRate : '';
+    bcvManualEurInput.value = bcvRateData?.eurRate ? bcvRateData.eurRate : '';
+    bcvModal.style.display = 'flex';
 }
 
+function closeBcvModal() {
+    bcvModal.style.display = 'none';
+}
+
+bcvRefreshBtn.addEventListener('click', () => fetchBcvRate(true));
+bcvEditBtn.addEventListener('click', openBcvModal);
+bcvCancelBtn.addEventListener('click', closeBcvModal);
+
+bcvAutoBtn.addEventListener('click', () => {
+    closeBcvModal();
+    fetchBcvRate(true);
+});
+
+bcvForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const usdRate = parseFloat(bcvManualInput.value);
+    const eurRate = parseFloat(bcvManualEurInput.value);
+    if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) return;
+    bcvRateData = {
+        usdRate,
+        eurRate,
+        updatedAt: new Date().toISOString(),
+        isManual: true
+    };
+    localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
+    updateBcvBadge();
+    updateVESDisplay();
+    updateEurPreview();
+    closeBcvModal();
+});
+
+// Close modals when clicking outside or pressing Escape
+window.addEventListener('click', (event) => {
+    const detailsModal = document.getElementById('details-modal');
+    if (event.target === detailsModal) {
+        closeModal();
+    }
+    if (event.target === confirmModal) {
+        closeConfirmModal();
+    }
+    if (event.target === bcvModal) {
+        closeBcvModal();
+    }
+});
+
+window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+        closeModal();
+        closeConfirmModal();
+        closeBcvModal();
+    }
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !bcvRateData?.isManual) {
+        const today = getLocalDateString();
+        if (bcvRateData?.lastCheckedDate !== today) {
+            fetchBcvRate();
+        }
+    }
+});
+
 // Initial Load
+updateBcvBadge();
 updateUI();
+fetchBcvRate();
