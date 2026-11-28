@@ -22,6 +22,23 @@ function roundBcvRate(value) {
     return Math.round((numeric + Number.EPSILON) * factor) / factor;
 }
 
+function createId(prefix = 'id') {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return `${prefix}-${crypto.randomUUID()}`;
+    }
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>'"]/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        "'": '&#39;',
+        '"': '&quot;'
+    }[char]));
+}
+
 let transactions = (JSON.parse(localStorage.getItem('transactions')) || []).map(t => ({
     ...t,
     amount: fromCents(toCents(t.amount)),
@@ -31,6 +48,7 @@ let debts = (JSON.parse(localStorage.getItem('debts')) || []).map(d => ({
     ...d,
     amount: fromCents(toCents(d.amount))
 }));
+let savings = (JSON.parse(localStorage.getItem('savings')) || []).map(normalizeSavingsGoal);
 const rawBcvData = JSON.parse(localStorage.getItem('bcvRateData'));
 let bcvRateData = rawBcvData
     ? {
@@ -80,15 +98,17 @@ if (bcvRateData?.usdRate) {
     }
 }
 
-let lastDashboardTotals = { balance: 0, income: 0, expenses: 0, totalDebt: 0 };
+let lastDashboardTotals = { balance: 0, income: 0, expenses: 0, totalDebt: 0, totalSavings: 0 };
 let filterDate = ''; // YYYY-MM-DD
 let searchText = '';
 let debtSearchText = '';
+let savingsSearchText = '';
 let chartRange = 'month'; // 'month' | 'week'
 let pendingConfirmAction = null;
 let flowChartInstance = null;
 let editingTransactionIndex = null;
 let editingDebtIndex = null;
+let editingSavingsIndex = null;
 let undoToast = null;
 let undoTimer = null;
 
@@ -101,17 +121,25 @@ const balanceVesEl = document.getElementById('balance-ves');
 const incomeVesEl = document.getElementById('income-ves');
 const expensesVesEl = document.getElementById('expenses-ves');
 const debtVesEl = document.getElementById('debt-ves');
+const savingsEl = document.getElementById('total-savings');
+const savingsVesEl = document.getElementById('savings-ves');
+const netWorthEl = document.getElementById('net-worth');
 const bcvRateValueEl = document.getElementById('bcv-rate-value');
 const bcvRefreshBtn = document.getElementById('bcv-refresh-btn');
 const bcvEditBtn = document.getElementById('bcv-edit-btn');
 const transactionList = document.getElementById('transaction-list');
 const debtList = document.getElementById('debt-list');
+const savingsList = document.getElementById('savings-list');
 const transactionForm = document.getElementById('transaction-form');
 const debtForm = document.getElementById('debt-form');
 const paymentForm = document.getElementById('payment-form');
+const savingsForms = document.getElementById('savings-forms');
+const savingsGoalForm = document.getElementById('savings-goal-form');
+const savingsPaymentForm = document.getElementById('savings-payment-form');
 const formPanelTitle = document.getElementById('form-panel-title');
 const txSubmitBtn = document.getElementById('tx-submit');
 const debtSubmitBtn = document.getElementById('debt-submit');
+const savingsGoalSubmitBtn = document.getElementById('savings-goal-submit');
 const txDateInput = document.getElementById('tx-date');
 const txDateDisplay = document.getElementById('tx-date-display');
 const txDateOpenBtn = document.getElementById('tx-date-open');
@@ -198,23 +226,31 @@ function switchTab(tab) {
         editingDebtIndex = null;
         debtSubmitBtn.textContent = 'Registrar Deuda';
     }
+    if (tab !== 'savings') {
+        editingSavingsIndex = null;
+        if (savingsGoalSubmitBtn) savingsGoalSubmitBtn.textContent = 'Crear meta';
+    }
 
     transactionForm.style.display = 'none';
     debtForm.style.display = 'none';
     paymentForm.style.display = 'none';
+    if (savingsForms) savingsForms.style.display = 'none';
+
+    const activeTab = document.getElementById(`tab-${tab}`);
+    if (activeTab) activeTab.classList.add('active');
 
     if (tab === 'transaction') {
-        document.querySelector('.tab:nth-child(1)').classList.add('active');
         transactionForm.style.display = 'block';
         formPanelTitle.innerText = 'Nuevo Registro';
     } else if (tab === 'debt') {
-        document.querySelector('.tab:nth-child(2)').classList.add('active');
         debtForm.style.display = 'block';
         formPanelTitle.innerText = 'Nueva Deuda';
     } else if (tab === 'payment') {
-        document.querySelector('.tab:nth-child(3)').classList.add('active');
         paymentForm.style.display = 'block';
         formPanelTitle.innerText = 'Abonar Deuda';
+    } else if (tab === 'savings') {
+        if (savingsForms) savingsForms.style.display = 'block';
+        formPanelTitle.innerText = editingSavingsIndex !== null ? 'Editar Meta' : 'Metas de Ahorro';
     }
 
     syncEditControls();
@@ -383,11 +419,14 @@ function updateVESDisplay() {
     incomeVesEl.innerText = formatVES(lastDashboardTotals.income);
     expensesVesEl.innerText = formatVES(lastDashboardTotals.expenses);
     debtVesEl.innerText = formatVES(lastDashboardTotals.totalDebt);
+    if (savingsVesEl) savingsVesEl.innerText = formatVES(lastDashboardTotals.totalSavings);
 
     // Los importes en Bs. se recalculan con la tasa vigente.
     renderDebts();
     populateDebtSelect();
     updateDebtPaymentPreviews();
+    populateSavingsSelect();
+    updateSavingsPreviews();
 }
 
 async function fetchPrimaryBcvRates() {
@@ -536,14 +575,23 @@ function renderSparklines() {
     const incomeSeries = recent.filter(t => t.type === 'income').map(t => t.amount);
     const expenseSeries = recent.filter(t => t.type === 'expense').map(t => t.amount);
     const debtSeries = debts.slice(-8).map(d => d.amount);
+    const savingsSeries = savings
+        .flatMap(goal => goal.contributions || [])
+        .slice(-8)
+        .map(c => fromCents(contributionCents(c)));
 
     const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
     const incomeColor = getComputedStyle(document.documentElement).getPropertyValue('--income').trim();
+    const savingsColor = getComputedStyle(document.documentElement).getPropertyValue('--savings').trim();
 
     document.getElementById('spark-balance').innerHTML = buildSparklineSVG(balanceSeries, primaryColor);
     document.getElementById('spark-income').innerHTML = buildSparklineSVG(incomeSeries, incomeColor);
     document.getElementById('spark-expenses').innerHTML = buildSparklineSVG(expenseSeries, primaryColor);
     document.getElementById('spark-debt').innerHTML = buildSparklineSVG(debtSeries.length >= 2 ? debtSeries : [0.5, 0.5], primaryColor);
+    const sparkSavings = document.getElementById('spark-savings');
+    if (sparkSavings) {
+        sparkSavings.innerHTML = buildSparklineSVG(savingsSeries.length >= 2 ? savingsSeries : [0, 0], savingsColor || incomeColor);
+    }
 }
 
 // Flow Chart Data Builder
@@ -640,21 +688,28 @@ function updateUI() {
         .reduce((acc, t) => acc + toCents(t.amount), 0);
 
     const debtCents = debts.reduce((acc, d) => acc + toCents(d.amount), 0);
+    const savingsCents = totalSavingsCents();
 
     const income = fromCents(incomeCents);
     const expenses = fromCents(expensesCents);
     const balance = fromCents(incomeCents - expensesCents);
     const totalDebt = fromCents(debtCents);
+    const totalSavings = fromCents(savingsCents);
 
-    lastDashboardTotals = { balance, income, expenses, totalDebt };
+    lastDashboardTotals = { balance, income, expenses, totalDebt, totalSavings };
     balanceEl.innerText = formatCurrency(balance);
     incomeEl.innerText = formatCurrency(income);
     expenseEl.innerText = formatCurrency(expenses);
     debtEl.innerText = formatCurrency(totalDebt);
+    if (savingsEl) savingsEl.innerText = formatCurrency(totalSavings);
+    if (netWorthEl) {
+        netWorthEl.innerText = `Patrimonio: ${formatCurrency(balance + totalSavings - totalDebt)}`;
+    }
     updateVESDisplay();
 
     renderTransactions();
     renderDebts();
+    renderSavings();
     populateDebtSelect();
     renderSparklines();
     updateCharts();
@@ -854,7 +909,7 @@ const cancelEditBtn = document.getElementById('cancel-edit');
 
 function syncEditControls() {
     if (!cancelEditBtn) return;
-    const editing = editingTransactionIndex !== null || editingDebtIndex !== null;
+    const editing = editingTransactionIndex !== null || editingDebtIndex !== null || editingSavingsIndex !== null;
     cancelEditBtn.style.display = editing ? 'inline-flex' : 'none';
 }
 
@@ -937,10 +992,12 @@ function startEditDebt(index) {
 
 if (cancelEditBtn) {
     cancelEditBtn.addEventListener('click', () => {
+        const wasSavings = editingSavingsIndex !== null;
         const wasDebt = editingDebtIndex !== null;
-        if (wasDebt) resetDebtForm();
+        if (wasSavings) resetSavingsGoalForm();
+        else if (wasDebt) resetDebtForm();
         else resetTransactionForm();
-        switchTab(wasDebt ? 'debt' : 'transaction');
+        switchTab(wasSavings ? 'savings' : wasDebt ? 'debt' : 'transaction');
     });
 }
 
@@ -1029,6 +1086,78 @@ function renderDebts() {
     });
 }
 
+// Render Savings Goals
+function renderSavings() {
+    if (!savingsList) return;
+    savingsList.innerHTML = '';
+
+    const filteredGoals = savingsSearchText
+        ? savings.filter(goal => goal.desc.toLowerCase().includes(savingsSearchText.toLowerCase()))
+        : savings;
+
+    if (filteredGoals.length === 0) {
+        const msg = savingsSearchText
+            ? 'No se encontraron metas con ese filtro.'
+            : 'No tienes metas de ahorro. Crea una, por ejemplo “Compra de moto”.';
+        savingsList.innerHTML = `<div class="empty-state">${msg}</div>`;
+        return;
+    }
+
+    filteredGoals.forEach((goal) => {
+        const originalIndex = savings.indexOf(goal);
+        const savedCents = goalSavedCents(goal);
+        const targetCents = toCents(goal.targetAmount);
+        const percent = targetCents > 0 ? Math.round((savedCents / targetCents) * 100) : 0;
+        const displayPercent = Math.min(percent, 100);
+        const saved = fromCents(savedCents);
+        const remaining = fromCents(Math.max(targetCents - savedCents, 0));
+        const lastContribution = goal.contributions.slice(-1)[0];
+        const abonoCount = goal.contributions.length;
+        const details = `${abonoCount} abono${abonoCount === 1 ? '' : 's'}${lastContribution ? ` · último ${formatDate(lastContribution.date)}` : ''}`;
+        const item = document.createElement('div');
+        item.className = `item-row savings-row${percent >= 100 ? ' goal-complete' : ''}`;
+
+        item.innerHTML = `
+            <div class="item-name">
+                <button type="button" class="goal-name-btn" data-action="view-savings" data-index="${originalIndex}" title="Ver abonos de ${escapeHtml(goal.desc)}">${escapeHtml(goal.desc)}</button>
+                ${getGoalRateBadge(goal)}
+                <div class="goal-meta">${goal.targetDate ? `Meta: ${formatDate(goal.targetDate)} · ` : ''}${details}</div>
+            </div>
+            <div class="goal-progress">
+                <div class="goal-progress-track"><span class="goal-progress-fill" style="width: ${displayPercent}%"></span></div>
+                <div class="goal-progress-label"><span>${percent}%</span><span>${formatCurrency(remaining)} restante</span></div>
+            </div>
+            <div class="item-amount plus">
+                ${formatCurrency(saved)}<small class="ves-equivalent">${formatVES(saved)}</small>
+            </div>
+            <div class="row-actions">
+                <button type="button" class="abono-btn" data-action="abono-savings" data-index="${originalIndex}" title="Registrar abono" aria-label="Registrar abono">Abonar</button>
+                <button type="button" class="delete-btn edit-btn row-action-btn" data-action="edit-savings" data-index="${originalIndex}" title="Editar meta" aria-label="Editar meta">${EDIT_ICON_SVG}</button>
+                <button type="button" class="delete-btn trash-btn row-action-btn" data-action="delete-savings" data-index="${originalIndex}" title="Eliminar meta" aria-label="Eliminar meta">${TRASH_ICON_SVG}</button>
+            </div>
+        `;
+        savingsList.appendChild(item);
+    });
+}
+
+function populateSavingsSelect() {
+    const select = document.getElementById('select-savings');
+    if (!select) return;
+
+    const previous = select.value;
+    select.innerHTML = '<option value="">-- Selecciona una meta --</option>';
+
+    savings.forEach((goal, index) => {
+        const option = document.createElement('option');
+        option.value = index;
+        const saved = fromCents(goalSavedCents(goal));
+        option.textContent = `${goal.desc} (${formatCurrency(saved)} de ${formatCurrency(goal.targetAmount)})`;
+        select.appendChild(option);
+    });
+
+    if (previous !== '' && savings[Number(previous)]) select.value = previous;
+}
+
 // List row actions (delegación: funciona también en pantallas táctiles)
 function handleListAction(event) {
     const button = event.target.closest('[data-action]');
@@ -1042,11 +1171,16 @@ function handleListAction(event) {
         case 'delete-transaction': deleteTransaction(index); break;
         case 'edit-debt': startEditDebt(index); break;
         case 'delete-debt': deleteDebt(index); break;
+        case 'edit-savings': startEditSavings(index); break;
+        case 'delete-savings': deleteSavingsGoal(index); break;
+        case 'abono-savings': selectSavingsForPayment(index); break;
+        case 'view-savings': openSavingsDetailsModal(index); break;
     }
 }
 
 transactionList.addEventListener('click', handleListAction);
 debtList.addEventListener('click', handleListAction);
+if (savingsList) savingsList.addEventListener('click', handleListAction);
 
 // Currency Preview & Type Toggles
 const amountInputEl = document.getElementById('amount');
@@ -1058,6 +1192,16 @@ const debtConversionPreviewEl = document.getElementById('debt-conversion-preview
 const paymentAmountEl = document.getElementById('payment-amount');
 const paymentCurrencyEl = document.getElementById('payment-currency');
 const paymentConversionPreviewEl = document.getElementById('payment-conversion-preview');
+const savingsDescEl = document.getElementById('savings-desc');
+const savingsTargetEl = document.getElementById('savings-target');
+const savingsCurrencyEl = document.getElementById('savings-currency');
+const savingsDateEl = document.getElementById('savings-date');
+const savingsTargetPreviewEl = document.getElementById('savings-target-preview');
+const selectSavingsEl = document.getElementById('select-savings');
+const savingsPaymentAmountEl = document.getElementById('savings-payment-amount');
+const savingsPaymentCurrencyEl = document.getElementById('savings-payment-currency');
+const savingsPaymentDateEl = document.getElementById('savings-payment-date');
+const savingsPaymentPreviewEl = document.getElementById('savings-payment-preview');
 const typeHiddenEl = document.getElementById('type');
 const typeToggleBtns = document.querySelectorAll('.type-toggle-btn');
 
@@ -1155,6 +1299,41 @@ function updateSimpleConversionPreview(amountEl, currencyEl, previewEl) {
     previewEl.style.display = 'block';
 }
 
+function updateDatedConversionPreview(amountEl, currencyEl, previewEl, dateEl) {
+    if (!amountEl || !currencyEl || !previewEl) return;
+    const currency = currencyEl.value;
+    const date = typeof dateEl === 'string' ? dateEl : (dateEl?.value || getLocalDateString());
+    amountEl.placeholder = currency === 'VES' ? '0,00 Bs.' : currency === 'EUR' ? '0,00 €' : '0.00';
+
+    if (currency === 'USD') {
+        hideConversionPreview(previewEl);
+        return;
+    }
+
+    const rate = getRateForDate(date);
+    if (!rate?.usdRate || (currency === 'EUR' && !rate.eurRate)) {
+        showConversionError(rateMissingMessage(date), previewEl);
+        return;
+    }
+
+    const rawAmount = parseFloat(amountEl.value) || 0;
+    previewEl.classList.remove('error');
+
+    if (currency === 'VES') {
+        const convertedUsd = convertVesToUsd(rawAmount, date);
+        previewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa ${formatRateCompact(rate.usdRate)} Bs./$ del ${date}`;
+    } else {
+        const convertedUsd = convertEurToUsd(rawAmount, date);
+        previewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa € ${formatRateCompact(rate.eurRate)} del ${date}`;
+    }
+    previewEl.style.display = 'block';
+}
+
+function updateSavingsPreviews() {
+    updateDatedConversionPreview(savingsTargetEl, savingsCurrencyEl, savingsTargetPreviewEl, getLocalDateString());
+    updateDatedConversionPreview(savingsPaymentAmountEl, savingsPaymentCurrencyEl, savingsPaymentPreviewEl, savingsPaymentDateEl);
+}
+
 function updateDebtPaymentPreviews() {
     updateConversionPreview();
     updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl);
@@ -1167,6 +1346,11 @@ debtAmountEl.addEventListener('input', () => updateSimpleConversionPreview(debtA
 debtCurrencyEl.addEventListener('change', () => updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl));
 paymentAmountEl.addEventListener('input', () => updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl));
 paymentCurrencyEl.addEventListener('change', () => updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl));
+savingsTargetEl.addEventListener('input', () => updateDatedConversionPreview(savingsTargetEl, savingsCurrencyEl, savingsTargetPreviewEl, getLocalDateString()));
+savingsCurrencyEl.addEventListener('change', () => updateDatedConversionPreview(savingsTargetEl, savingsCurrencyEl, savingsTargetPreviewEl, getLocalDateString()));
+savingsPaymentAmountEl.addEventListener('input', () => updateDatedConversionPreview(savingsPaymentAmountEl, savingsPaymentCurrencyEl, savingsPaymentPreviewEl, savingsPaymentDateEl));
+savingsPaymentCurrencyEl.addEventListener('change', () => updateDatedConversionPreview(savingsPaymentAmountEl, savingsPaymentCurrencyEl, savingsPaymentPreviewEl, savingsPaymentDateEl));
+savingsPaymentDateEl.addEventListener('change', () => updateDatedConversionPreview(savingsPaymentAmountEl, savingsPaymentCurrencyEl, savingsPaymentPreviewEl, savingsPaymentDateEl));
 
 // Range Toggle Handlers (Mes / Semana)
 document.querySelectorAll('.range-switch').forEach(btn => {
@@ -1221,6 +1405,32 @@ transactionForm.addEventListener('submit', (e) => {
         ...(currency === 'EUR' || currency === 'VES' ? { originalAmount: rawAmount } : {}),
         ...(usedRate ? { usedUsdRate: usedRate.usdRate, usedEurRate: usedRate.eurRate || null } : {})
     };
+
+    // Si se edita un abono a una meta, el registro de la meta sigue al movimiento.
+    const editedTransaction = editingTransactionIndex !== null ? transactions[editingTransactionIndex] : null;
+    if (editedTransaction?.savingsRef) {
+        const linked = findSavingsContribution(editedTransaction.savingsRef);
+        if (linked) {
+            if (selectedType === 'expense') {
+                linked.contribution.date = localDate;
+                linked.contribution.amount = finalUsdAmount;
+                linked.contribution.originalCurrency = currency;
+                if (currency === 'USD') delete linked.contribution.originalAmount;
+                else linked.contribution.originalAmount = fromCents(toCents(rawAmount));
+                if (usedRate) {
+                    linked.contribution.usedUsdRate = usedRate.usdRate;
+                    linked.contribution.usedEurRate = usedRate.eurRate || null;
+                } else {
+                    delete linked.contribution.usedUsdRate;
+                    delete linked.contribution.usedEurRate;
+                }
+                nextTransaction.savingsRef = editedTransaction.savingsRef;
+            } else {
+                removeSavingsContribution(editedTransaction.savingsRef);
+                delete nextTransaction.savingsRef;
+            }
+        }
+    }
 
     if (editingTransactionIndex !== null && transactions[editingTransactionIndex]) {
         transactions[editingTransactionIndex] = nextTransaction;
@@ -1350,10 +1560,282 @@ paymentForm.addEventListener('submit', (e) => {
     switchTab('transaction');
 });
 
+// Savings Goals
+function resetSavingsGoalForm() {
+    if (!savingsGoalForm) return;
+    savingsGoalForm.reset();
+    editingSavingsIndex = null;
+    if (savingsGoalSubmitBtn) savingsGoalSubmitBtn.textContent = 'Crear meta';
+    if (savingsCurrencyEl) savingsCurrencyEl.value = 'USD';
+    updateSavingsPreviews();
+    syncEditControls();
+}
+
+function resetSavingsPaymentForm() {
+    if (!savingsPaymentForm) return;
+    savingsPaymentForm.reset();
+    if (savingsPaymentCurrencyEl) savingsPaymentCurrencyEl.value = 'USD';
+    if (savingsPaymentDateEl) savingsPaymentDateEl.value = getLocalDateString();
+    updateSavingsPreviews();
+}
+
+function startEditSavings(index) {
+    const goal = savings[index];
+    if (!goal) return;
+
+    editingSavingsIndex = index;
+    savingsDescEl.value = goal.desc;
+    savingsTargetEl.value = goal.originalTargetAmount ?? goal.targetAmount;
+    savingsCurrencyEl.value = goal.enteredCurrency || 'USD';
+    savingsDateEl.value = goal.targetDate || '';
+    if (savingsGoalSubmitBtn) savingsGoalSubmitBtn.textContent = 'Guardar Cambios';
+    switchTab('savings');
+    formPanelTitle.innerText = 'Editar Meta';
+    updateSavingsPreviews();
+    focusEditForm('savings-desc');
+}
+
+function selectSavingsForPayment(index) {
+    if (!savings[index]) return;
+    populateSavingsSelect();
+    switchTab('savings');
+    if (selectSavingsEl) selectSavingsEl.value = String(index);
+    formPanelTitle.innerText = 'Abonar a Meta';
+    focusEditForm('savings-payment-amount');
+}
+
+if (savingsGoalForm) {
+    savingsGoalForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+
+        const desc = savingsDescEl.value.trim();
+        const rawTarget = parseFloat(savingsTargetEl.value);
+        const currency = savingsCurrencyEl.value;
+        const today = getLocalDateString();
+
+        if (!desc || !Number.isFinite(rawTarget) || rawTarget <= 0) return;
+
+        let targetUsd = fromCents(toCents(rawTarget));
+        if (currency === 'EUR') {
+            const converted = convertEurToUsd(rawTarget, today);
+            if (converted === null) {
+                updateSavingsPreviews();
+                return;
+            }
+            targetUsd = converted;
+        } else if (currency === 'VES') {
+            const converted = convertVesToUsd(rawTarget, today);
+            if (converted === null) {
+                updateSavingsPreviews();
+                return;
+            }
+            targetUsd = converted;
+        }
+        targetUsd = fromCents(toCents(targetUsd));
+        if (targetUsd <= 0) return;
+
+        const usedRate = getRateForDate(today);
+        const rateFields = usedRate
+            ? { usedUsdRate: usedRate.usdRate, usedEurRate: usedRate.eurRate || null }
+            : { usedUsdRate: null, usedEurRate: null };
+        const originalFields = currency === 'USD'
+            ? {}
+            : { originalTargetAmount: fromCents(toCents(rawTarget)) };
+
+        if (editingSavingsIndex !== null && savings[editingSavingsIndex]) {
+            const updated = {
+                ...savings[editingSavingsIndex],
+                desc,
+                targetAmount: targetUsd,
+                enteredCurrency: currency,
+                targetDate: savingsDateEl.value || '',
+                ...rateFields
+            };
+            delete updated.originalTargetAmount;
+            Object.assign(updated, originalFields);
+            savings[editingSavingsIndex] = updated;
+        } else {
+            savings.push({
+                id: createId('meta'),
+                createdAt: new Date().toISOString(),
+                desc,
+                targetAmount: targetUsd,
+                enteredCurrency: currency,
+                targetDate: savingsDateEl.value || '',
+                contributions: [],
+                ...rateFields,
+                ...originalFields
+            });
+        }
+
+        saveData();
+        updateUI();
+        resetSavingsGoalForm();
+        formPanelTitle.innerText = 'Metas de Ahorro';
+    });
+}
+
+if (savingsPaymentForm) {
+    savingsPaymentForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+
+        const index = Number(selectSavingsEl.value);
+        const goal = savings[index];
+        if (!Number.isInteger(index) || !goal) {
+            showAlertModal('Meta no encontrada', 'Selecciona una meta antes de registrar el abono.');
+            return;
+        }
+
+        const rawAmount = parseFloat(savingsPaymentAmountEl.value);
+        const currency = savingsPaymentCurrencyEl.value;
+        const date = savingsPaymentDateEl.value || getLocalDateString();
+
+        if (!isValidTxDate(date)) {
+            showAlertModal('Fecha inválida', 'Escribe una fecha válida para el abono.');
+            return;
+        }
+
+        let amountUsd = fromCents(toCents(rawAmount));
+        if (currency === 'EUR') {
+            const converted = convertEurToUsd(rawAmount, date);
+            if (converted === null) {
+                updateSavingsPreviews();
+                return;
+            }
+            amountUsd = converted;
+        } else if (currency === 'VES') {
+            const converted = convertVesToUsd(rawAmount, date);
+            if (converted === null) {
+                updateSavingsPreviews();
+                return;
+            }
+            amountUsd = converted;
+        }
+        amountUsd = fromCents(toCents(amountUsd));
+        if (amountUsd <= 0) return;
+
+        const usedRate = getRateForDate(date);
+        const rateFields = usedRate
+            ? { usedUsdRate: usedRate.usdRate, usedEurRate: usedRate.eurRate || null }
+            : {};
+        const originalFields = currency === 'USD'
+            ? {}
+            : { originalAmount: fromCents(toCents(rawAmount)) };
+        const contributionId = createId('abono');
+
+        goal.contributions.push({
+            id: contributionId,
+            date,
+            amount: amountUsd,
+            originalCurrency: currency,
+            ...originalFields,
+            ...rateFields,
+            transactionRef: contributionId
+        });
+
+        transactions.push({
+            desc: `Abono a meta: ${goal.desc}`,
+            amount: amountUsd,
+            type: 'expense',
+            date,
+            originalCurrency: currency,
+            ...originalFields,
+            ...rateFields,
+            savingsRef: contributionId
+        });
+
+        saveData();
+        updateUI();
+        resetSavingsPaymentForm();
+        formPanelTitle.innerText = 'Metas de Ahorro';
+
+        if (goalSavedCents(goal) >= toCents(goal.targetAmount)) {
+            showAlertModal('¡Meta alcanzada!', `Ya completaste “${goal.desc}”. Puedes seguir abonando o crear una nueva meta.`);
+        }
+    });
+}
+
+function deleteSavingsGoal(index) {
+    const goal = savings[index];
+    if (!goal) return;
+
+    openConfirmModal(
+        'Eliminar meta de ahorro',
+        `¿Eliminar “${goal.desc}”? También se borrarán sus ${goal.contributions.length} abonos del historial.`,
+        () => {
+            const refs = new Set(
+                goal.contributions.map(c => c.transactionRef || c.id).filter(Boolean)
+            );
+            const removedTransactions = [];
+            transactions.forEach((transaction, txIndex) => {
+                if (transaction.savingsRef && refs.has(transaction.savingsRef)) {
+                    removedTransactions.push({ index: txIndex, transaction });
+                }
+            });
+            removedTransactions.reverse().forEach(({ index: txIndex }) => transactions.splice(txIndex, 1));
+
+            const [removedGoal] = savings.splice(index, 1);
+            saveData();
+            updateUI();
+            showUndoToast('Meta eliminada', () => {
+                savings.splice(index, 0, removedGoal);
+                removedTransactions.forEach(({ index: txIndex, transaction }) => {
+                    transactions.splice(Math.min(txIndex, transactions.length), 0, transaction);
+                });
+                saveData();
+                updateUI();
+            });
+        },
+        'Eliminar'
+    );
+}
+
+function openSavingsDetailsModal(index) {
+    const goal = savings[index];
+    if (!goal) return;
+
+    const modal = document.getElementById('details-modal');
+    const title = document.getElementById('modal-title');
+    const tbody = document.getElementById('modal-body');
+    title.innerText = `Abonos: ${goal.desc}`;
+    tbody.innerHTML = '';
+
+    const activeContributions = goal.contributions
+        .filter(c => contributionCents(c) > 0)
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+    if (activeContributions.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" style="text-align: center; padding: 2rem;">Aún no hay abonos registrados.</td></tr>';
+    } else {
+        let totalCents = 0;
+        activeContributions.forEach((contribution, position) => {
+            const cents = contributionCents(contribution);
+            totalCents += cents;
+            tbody.innerHTML += `
+                <tr>
+                    <td>${formatDate(contribution.date)}</td>
+                    <td>Abono ${position + 1} ${getContributionBadge(contribution)}</td>
+                    <td>${formatCurrency(fromCents(cents))}</td>
+                </tr>
+            `;
+        });
+        tbody.innerHTML += `
+            <tr style="background: rgba(255,255,255,0.04);">
+                <td colspan="2" style="text-align: right; padding: 1.15rem 1rem; font-weight: 600;">TOTAL AHORRADO:</td>
+                <td style="padding: 1.15rem 1rem; font-weight: 700; color: var(--savings);">${formatCurrency(fromCents(totalCents))}</td>
+            </tr>
+        `;
+    }
+
+    modal.style.display = 'flex';
+    focusModal(modal);
+}
+
 // Filter & Clear Handlers
 const dateFilterEl = document.getElementById('date-filter');
 const searchInputEl = document.getElementById('search-input');
 const debtSearchInputEl = document.getElementById('debt-search-input');
+const savingsSearchInputEl = document.getElementById('savings-search-input');
 const confirmModal = document.getElementById('confirm-modal');
 const confirmTitleEl = document.getElementById('confirm-title');
 const confirmMessageEl = document.getElementById('confirm-message');
@@ -1385,6 +1867,13 @@ debtSearchInputEl.addEventListener('input', (e) => {
     renderDebts();
 });
 
+if (savingsSearchInputEl) {
+    savingsSearchInputEl.addEventListener('input', (e) => {
+        savingsSearchText = e.target.value;
+        renderSavings();
+    });
+}
+
 function resetTransactionFilters() {
     filterDate = '';
     searchText = '';
@@ -1399,9 +1888,10 @@ function resetDebtFilters() {
     updateUI();
 }
 
-function openConfirmModal(title, message, onConfirm) {
+function openConfirmModal(title, message, onConfirm, confirmLabel = 'Limpiar') {
     confirmTitleEl.innerText = title;
     confirmMessageEl.innerText = message;
+    if (confirmAcceptBtn) confirmAcceptBtn.textContent = confirmLabel;
     pendingConfirmAction = onConfirm;
     confirmModal.style.display = 'flex';
     focusModal(confirmModal);
@@ -1650,7 +2140,8 @@ function deleteTransaction(index) {
     transactions.splice(index, 1);
     saveData();
     updateUI();
-    showUndoToast('Movimiento eliminado', () => {
+    const savingsNotice = removed.savingsRef ? ' El abono dejará de contar en su meta.' : '';
+    showUndoToast(`Movimiento eliminado.${savingsNotice}`, () => {
         transactions.splice(index, 0, removed);
         saveData();
         updateUI();
@@ -1678,6 +2169,7 @@ function deleteDebt(index) {
 function saveData() {
     localStorage.setItem('transactions', JSON.stringify(transactions));
     localStorage.setItem('debts', JSON.stringify(debts));
+    localStorage.setItem('savings', JSON.stringify(savings));
     markLocalChange();
 }
 
@@ -1806,6 +2298,86 @@ function normalizeDebt(d) {
     return { ...d, amount: fromCents(toCents(d.amount)) };
 }
 
+function normalizeSavingsGoal(goal) {
+    const contributions = Array.isArray(goal.contributions) ? goal.contributions.map(c => ({
+        ...c,
+        id: c.id || createId('abono'),
+        date: c.date || getLocalDateString(),
+        amount: fromCents(toCents(c.amount)),
+        ...(c.originalAmount ? { originalAmount: fromCents(toCents(c.originalAmount)) } : {})
+    })) : [];
+
+    return {
+        ...goal,
+        id: goal.id || createId('meta'),
+        desc: goal.desc || '',
+        targetAmount: fromCents(toCents(goal.targetAmount)),
+        targetDate: goal.targetDate || '',
+        createdAt: goal.createdAt || new Date().toISOString(),
+        ...(goal.originalTargetAmount ? { originalTargetAmount: fromCents(toCents(goal.originalTargetAmount)) } : {}),
+        enteredCurrency: goal.enteredCurrency || 'USD',
+        contributions
+    };
+}
+
+function contributionCents(contribution) {
+    if (!contribution) return 0;
+    // Si se borró el movimiento vinculado, el abono deja de contar para la meta.
+    if (contribution.transactionRef && !transactions.some(t => t.savingsRef === contribution.transactionRef)) return 0;
+    return toCents(contribution.amount);
+}
+
+function goalSavedCents(goal) {
+    return (goal.contributions || []).reduce((sum, c) => sum + contributionCents(c), 0);
+}
+
+function totalSavingsCents() {
+    return savings.reduce((sum, goal) => sum + goalSavedCents(goal), 0);
+}
+
+function formatDate(date) {
+    if (!date) return '';
+    return new Date(`${date}T00:00:00`).toLocaleDateString();
+}
+
+function findSavingsContribution(ref) {
+    if (!ref) return null;
+    for (const goal of savings) {
+        const contribution = (goal.contributions || []).find(c => c.transactionRef === ref || c.id === ref);
+        if (contribution) return { goal, contribution };
+    }
+    return null;
+}
+
+function removeSavingsContribution(ref) {
+    for (const goal of savings) {
+        const index = (goal.contributions || []).findIndex(c => c.transactionRef === ref || c.id === ref);
+        if (index !== -1) {
+            goal.contributions.splice(index, 1);
+            return true;
+        }
+    }
+    return false;
+}
+
+function getGoalRateBadge(goal) {
+    if (!goal.usedUsdRate) return '';
+    return `<span class="currency-tag">Tasa ${formatRateCompact(goal.usedUsdRate)} Bs./$</span>`;
+}
+
+function getContributionBadge(contribution) {
+    if (contribution.originalCurrency === 'EUR' && contribution.originalAmount) {
+        return `<span class="currency-tag">${formatEUR(contribution.originalAmount)}</span>`;
+    }
+    if (contribution.originalCurrency === 'VES' && contribution.originalAmount) {
+        return `<span class="currency-tag">${formatVesValue(contribution.originalAmount)}</span>`;
+    }
+    if (contribution.usedUsdRate) {
+        return `<span class="currency-tag">Tasa ${formatRateCompact(contribution.usedUsdRate)}</span>`;
+    }
+    return '';
+}
+
 function applyRemotePayload(payload, updatedAt) {
     if (!payload) return;
     if (Array.isArray(payload.transactions)) {
@@ -1815,6 +2387,10 @@ function applyRemotePayload(payload, updatedAt) {
     if (Array.isArray(payload.debts)) {
         debts = payload.debts.map(normalizeDebt);
         localStorage.setItem('debts', JSON.stringify(debts));
+    }
+    if (Array.isArray(payload.savings)) {
+        savings = payload.savings.map(normalizeSavingsGoal);
+        localStorage.setItem('savings', JSON.stringify(savings));
     }
     if (payload.rateHistory && typeof payload.rateHistory === 'object') {
         bcvRateHistory = { ...bcvRateHistory, ...payload.rateHistory };
@@ -1835,7 +2411,7 @@ async function pushLocalData(session) {
         },
         body: JSON.stringify({
             user_id: session.user.id,
-            payload: { transactions, debts, rateHistory: bcvRateHistory },
+            payload: { transactions, debts, savings, rateHistory: bcvRateHistory },
             updated_at: updatedAt
         })
     });
@@ -2298,6 +2874,7 @@ bcvForm.addEventListener('submit', (e) => {
     }
     updateConversionPreview();
     updateDebtPaymentPreviews();
+    updateSavingsPreviews();
     renderBcvHistory();
     markLocalChange();
     closeBcvModal();
@@ -2454,6 +3031,8 @@ function scheduleSplashHide() {
 
 // Initial Load
 setTxDate(getLocalDateString());
+if (savingsPaymentDateEl) savingsPaymentDateEl.value = getLocalDateString();
+updateSavingsPreviews();
 updateBcvBadge();
 updateUI();
 fetchBcvRate();

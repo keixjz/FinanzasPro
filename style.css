@@ -8,6 +8,7 @@
     --primary-soft: rgba(240, 50, 68, 0.16);
     --income: #18e083;
     --expense: #f03244;
+    --savings: #37d5ff;
     --text-main: #f5f5f7;
     --text-muted: #7e8290;
     --border: rgba(255, 255, 255, 0.07);
@@ -486,7 +487,7 @@ html[data-theme="light"] .bcv-history-item {
 /* Top KPI Grid */
 .dashboard-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 1rem;
     margin-bottom: 1.25rem;
 }
@@ -583,6 +584,21 @@ html[data-theme="light"] .bcv-history-item {
 .kpi-card.income .kpi-dot {
     background: var(--income);
     box-shadow: 0 0 8px var(--income);
+}
+
+.kpi-card.savings .card-value {
+    color: var(--savings);
+    text-shadow: 0 0 14px rgba(55, 213, 255, 0.28);
+}
+
+.kpi-card.savings .kpi-meter-fill {
+    background: linear-gradient(90deg, transparent, var(--savings));
+    box-shadow: 0 0 8px rgba(55, 213, 255, 0.55);
+}
+
+.kpi-card.savings .kpi-dot {
+    background: var(--savings);
+    box-shadow: 0 0 8px var(--savings);
 }
 
 .sparkline {
@@ -769,6 +785,7 @@ html[data-theme="light"] .bcv-history-item {
 
 .tabs {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
     background: var(--surface-elevated);
     padding: 0.2rem;
@@ -792,6 +809,26 @@ html[data-theme="light"] .bcv-history-item {
 .tab.active {
     background: rgba(240, 50, 68, 0.16);
     color: var(--text-main);
+}
+
+.form-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 1.35rem 0 1rem;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    font-weight: 600;
+}
+
+.form-divider::before,
+.form-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
 }
 
 .form-group {
@@ -913,6 +950,120 @@ select:focus {
 
 .list-card {
     padding: 1.35rem 1.45rem;
+}
+
+.savings-section {
+    margin-top: 1.25rem;
+}
+
+.savings-header {
+    align-items: flex-start;
+}
+
+.savings-note {
+    margin-top: 0.4rem;
+    font-size: 0.73rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+    max-width: 620px;
+}
+
+.savings-header-right {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.net-worth-badge {
+    padding: 0.4rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid rgba(55, 213, 255, 0.28);
+    background: rgba(55, 213, 255, 0.08);
+    color: var(--savings);
+    font-size: 0.76rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.savings-columns-head,
+.savings-row {
+    grid-template-columns: minmax(0, 1.4fr) minmax(150px, 1.1fr) minmax(110px, 0.8fr) 120px;
+}
+
+.goal-progress {
+    min-width: 0;
+}
+
+.goal-progress-track {
+    height: 6px;
+    width: 100%;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+}
+
+.goal-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--savings), var(--income));
+    box-shadow: 0 0 10px rgba(55, 213, 255, 0.35);
+    transition: width 0.35s ease;
+}
+
+.goal-complete .goal-progress-fill {
+    background: linear-gradient(90deg, var(--income), #9dfbc7);
+}
+
+.goal-progress-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.35rem;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+}
+
+.goal-meta {
+    width: 100%;
+    margin-top: 0.2rem;
+    font-size: 0.71rem;
+    color: var(--text-muted);
+}
+
+.goal-name-btn {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--text-main);
+    font: inherit;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.goal-name-btn:hover {
+    color: var(--savings);
+}
+
+.abono-btn {
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid rgba(55, 213, 255, 0.3);
+    background: rgba(55, 213, 255, 0.1);
+    color: var(--savings);
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.abono-btn:hover {
+    background: rgba(55, 213, 255, 0.18);
 }
 
 .section-header {
@@ -1489,7 +1640,7 @@ tr:last-child td {
 
 @media (max-width: 860px) {
     .dashboard-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .bottom-grid {
@@ -1503,7 +1654,7 @@ tr:last-child td {
     }
 
     .dashboard-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .middle-grid {
@@ -1531,9 +1682,20 @@ tr:last-child td {
     }
 
     .list-columns-head,
-    .item-row {
+    .item-row,
+    .savings-columns-head,
+    .savings-row {
         grid-template-columns: minmax(0, 1.3fr) minmax(76px, 0.8fr) minmax(74px, 0.8fr) 68px;
         gap: 0.45rem;
+    }
+
+    .savings-columns-head,
+    .savings-row {
+        grid-template-columns: minmax(0, 1.2fr) minmax(90px, 0.9fr) minmax(80px, 0.7fr) 68px;
+    }
+
+    .savings-header-right {
+        width: 100%;
     }
 
     .action-label {

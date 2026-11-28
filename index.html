@@ -20,7 +20,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <script>window.SITE_VERSION = "2026-11-28T19-39-00Z";</script>
+    <script>window.SITE_VERSION = "2026-11-28T20-35-00Z";</script>
     <style id="critical-splash">
         html { background: #060608; }
         body:not(.app-ready) { background: #060608 !important; color: #f5f5f7; }
@@ -38,7 +38,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2026-11-28T19-39-00Z">
+    <link rel="stylesheet" href="style.css?v=2026-11-28T20-35-00Z">
 </head>
 <body>
     <div id="splash-screen" class="splash-screen" role="status" aria-label="Cargando KontaKei">
@@ -125,6 +125,15 @@
                     <svg id="spark-debt" class="sparkline" viewBox="0 0 80 24" preserveAspectRatio="none" aria-hidden="true"></svg>
                 </div>
             </div>
+            <div class="card kpi-card savings">
+                <div class="card-title">Ahorro</div>
+                <div id="total-savings" class="card-value">$0.00</div>
+                <div id="savings-ves" class="card-subvalue">Bs. --</div>
+                <div class="kpi-footer">
+                    <div class="kpi-meter"><span class="kpi-meter-fill"></span><span class="kpi-dot"></span></div>
+                    <svg id="spark-savings" class="sparkline" viewBox="0 0 80 24" preserveAspectRatio="none" aria-hidden="true"></svg>
+                </div>
+            </div>
         </section>
 
         <!-- Fila central: Gráfica de área + Nuevo Registro -->
@@ -156,9 +165,10 @@
                             <button type="button" id="cancel-edit" class="cancel-edit-btn" style="display: none;">Cancelar edición</button>
                         </div>
                         <div class="tabs">
-                            <button type="button" class="tab active" onclick="switchTab('transaction')">Movimiento</button>
-                            <button type="button" class="tab" onclick="switchTab('debt')">Deuda</button>
-                            <button type="button" class="tab" onclick="switchTab('payment')">Abonar</button>
+                            <button type="button" class="tab active" id="tab-transaction" onclick="switchTab('transaction')">Movimiento</button>
+                            <button type="button" class="tab" id="tab-debt" onclick="switchTab('debt')">Deuda</button>
+                            <button type="button" class="tab" id="tab-payment" onclick="switchTab('payment')">Abonar</button>
+                            <button type="button" class="tab" id="tab-savings" onclick="switchTab('savings')">Ahorro</button>
                         </div>
                     </div>
 
@@ -256,6 +266,61 @@
                         </div>
                         <button type="submit" class="btn-primary-cta">Realizar Abono</button>
                     </form>
+
+                    <!-- Savings Forms -->
+                    <div id="savings-forms" style="display: none;">
+                        <form id="savings-goal-form">
+                            <div class="form-group">
+                                <label for="savings-desc">Nombre de la meta</label>
+                                <input type="text" id="savings-desc" placeholder="Ej. Compra de moto" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="savings-target">Monto objetivo</label>
+                                <div class="amount-currency-row">
+                                    <input type="number" id="savings-target" step="any" min="0.01" placeholder="0.00" required>
+                                    <select id="savings-currency" aria-label="Moneda de la meta">
+                                        <option value="USD">USD ($)</option>
+                                        <option value="EUR">EUR (€)</option>
+                                        <option value="VES">Bs (Bs.)</option>
+                                    </select>
+                                </div>
+                                <div id="savings-target-preview" class="conversion-preview" style="display: none;"></div>
+                            </div>
+                            <div class="form-group">
+                                <label for="savings-date">Fecha objetivo (opcional)</label>
+                                <input type="date" id="savings-date">
+                            </div>
+                            <button type="submit" id="savings-goal-submit" class="btn-primary-cta">Crear meta</button>
+                        </form>
+
+                        <div class="form-divider"><span>Registrar abono</span></div>
+
+                        <form id="savings-payment-form">
+                            <div class="form-group">
+                                <label for="select-savings">Seleccionar meta</label>
+                                <select id="select-savings" required>
+                                    <option value="">-- Selecciona una meta --</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="savings-payment-amount">Monto a abonar</label>
+                                <div class="amount-currency-row">
+                                    <input type="number" id="savings-payment-amount" step="any" min="0.01" placeholder="0.00" required>
+                                    <select id="savings-payment-currency" aria-label="Moneda del abono">
+                                        <option value="USD">USD ($)</option>
+                                        <option value="EUR">EUR (€)</option>
+                                        <option value="VES">Bs (Bs.)</option>
+                                    </select>
+                                </div>
+                                <div id="savings-payment-preview" class="conversion-preview" style="display: none;"></div>
+                            </div>
+                            <div class="form-group">
+                                <label for="savings-payment-date">Fecha del abono</label>
+                                <input type="date" id="savings-payment-date" required>
+                            </div>
+                            <button type="submit" class="btn-primary-cta">Agregar Abono</button>
+                        </form>
+                    </div>
                 </div>
             </aside>
         </section>
@@ -311,6 +376,28 @@
                 </div>
             </section>
         </main>
+
+        <section class="card list-card savings-section" id="savings-section">
+            <div class="section-header savings-header">
+                <div>
+                    <h3 class="section-title">Metas de Ahorro</h3>
+                    <p class="savings-note">Cada abono se registra también en el historial como salida. Patrimonio = Balance + Ahorro − Deudas.</p>
+                </div>
+                <div class="savings-header-right">
+                    <span id="net-worth" class="net-worth-badge">Patrimonio: $0.00</span>
+                    <input type="text" id="savings-search-input" placeholder="Buscar meta...">
+                </div>
+            </div>
+            <div class="list-columns-head savings-columns-head">
+                <span>Meta</span>
+                <span>Progreso</span>
+                <span>Ahorrado</span>
+                <span></span>
+            </div>
+            <div id="savings-list" class="item-list">
+                <!-- Savings goals will be injected here -->
+            </div>
+        </section>
     </div>
 
     <div id="details-modal" class="modal-overlay" style="display: none;">
@@ -468,7 +555,7 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="script.js?v=2026-11-28T19-39-00Z"></script>
-    <script src="updater.js?v=2026-11-28T19-39-00Z"></script>
+    <script src="script.js?v=2026-11-28T20-35-00Z"></script>
+    <script src="updater.js?v=2026-11-28T20-35-00Z"></script>
 </body>
 </html>
