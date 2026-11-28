@@ -4,14 +4,23 @@ const BCV_SECONDARY_URL = 'https://datos.cromstudio.com.ve/tasa';
 const BCV_USD_API_URL = 'https://ve.dolarapi.com/v1/dolares/oficial';
 const BCV_EUR_API_URL = 'https://ve.dolarapi.com/v1/euros/oficial';
 const BCV_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+const BCV_RATE_DECIMALS = 4;
+
+function roundBcvRate(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return null;
+    const factor = 10 ** BCV_RATE_DECIMALS;
+    return Math.round((numeric + Number.EPSILON) * factor) / factor;
+}
 
 let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
 let debts = JSON.parse(localStorage.getItem('debts')) || [];
 const rawBcvData = JSON.parse(localStorage.getItem('bcvRateData'));
 let bcvRateData = rawBcvData
     ? {
-        usdRate: rawBcvData.usdRate ?? rawBcvData.rate ?? null,
-        eurRate: rawBcvData.eurRate ?? null,
+        usdRate: roundBcvRate(rawBcvData.usdRate ?? rawBcvData.rate ?? null),
+        eurRate: roundBcvRate(rawBcvData.eurRate ?? null),
         updatedAt: rawBcvData.updatedAt ?? null,
         lastCheckedDate: rawBcvData.lastCheckedDate ?? null,
         lastCheckedAt: rawBcvData.lastCheckedAt ?? 0,
@@ -123,8 +132,8 @@ function getOriginalCurrencyBadge(t) {
 
 function formatRateCompact(rate) {
     return new Intl.NumberFormat('es-VE', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
+        minimumFractionDigits: BCV_RATE_DECIMALS,
+        maximumFractionDigits: BCV_RATE_DECIMALS
     }).format(rate);
 }
 
@@ -169,8 +178,8 @@ async function fetchPrimaryBcvRates() {
     const response = await fetch(BCV_PRIMARY_URL, { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
-    const usdRate = parseFloat(data?.current?.usd);
-    const eurRate = parseFloat(data?.current?.eur);
+    const usdRate = roundBcvRate(data?.current?.usd);
+    const eurRate = roundBcvRate(data?.current?.eur);
     if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) {
         throw new Error('Tasas inválidas en fuente principal');
     }
@@ -185,8 +194,8 @@ async function fetchSecondaryBcvRates() {
     const response = await fetch(BCV_SECONDARY_URL, { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
-    const usdRate = parseFloat(data?.tasas?.USD);
-    const eurRate = parseFloat(data?.tasas?.EUR);
+    const usdRate = roundBcvRate(data?.tasas?.USD);
+    const eurRate = roundBcvRate(data?.tasas?.EUR);
     if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) {
         throw new Error('Tasas inválidas en fuente secundaria');
     }
@@ -201,7 +210,7 @@ async function fetchSingleRate(url) {
     const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
-    const rate = parseFloat(data.promedio ?? data.venta ?? data.compra);
+    const rate = roundBcvRate(data.promedio ?? data.venta ?? data.compra);
     if (!Number.isFinite(rate) || rate <= 0) throw new Error('Tasa inválida');
     return { rate, updatedAt: data.fechaActualizacion || getLocalDateString() };
 }
@@ -993,8 +1002,8 @@ bcvAutoBtn.addEventListener('click', () => {
 
 bcvForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const usdRate = parseFloat(bcvManualInput.value);
-    const eurRate = parseFloat(bcvManualEurInput.value);
+    const usdRate = roundBcvRate(bcvManualInput.value);
+    const eurRate = roundBcvRate(bcvManualEurInput.value);
     if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) return;
     bcvRateData = {
         usdRate,
