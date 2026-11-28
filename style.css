@@ -135,6 +135,42 @@ body {
     text-decoration: underline;
 }
 
+.bcv-history {
+    margin-top: 1rem;
+    max-height: 180px;
+    overflow-y: auto;
+    border-top: 1px solid var(--border);
+    padding-top: 0.75rem;
+}
+
+.bcv-history-title {
+    margin: 0 0 0.5rem;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.bcv-history-empty {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.bcv-history-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0;
+    font-size: 0.78rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme="light"] .bcv-history-item {
+    border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+.bcv-history-item span:first-child {
+    color: var(--text-muted);
+}
+
 .bcv-rate {
     color: var(--text-main);
     font-weight: 500;

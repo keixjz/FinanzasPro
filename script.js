@@ -5,6 +5,7 @@ const BCV_USD_API_URL = 'https://ve.dolarapi.com/v1/dolares/oficial';
 const BCV_EUR_API_URL = 'https://ve.dolarapi.com/v1/euros/oficial';
 const BCV_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const BCV_RATE_DECIMALS = 4;
+const RATE_HISTORY_KEY = 'finanzaspro-bcv-rate-history';
 
 // Supabase (plan Free). La clave anon es pública; el acceso se controla con RLS.
 const SUPABASE_URL = 'https://xdjfzdnshgobbhtftctk.supabase.co';
@@ -41,6 +42,43 @@ let bcvRateData = rawBcvData
         isManual: Boolean(rawBcvData.isManual)
     }
     : null;
+
+function loadRateHistory() {
+    try {
+        return JSON.parse(localStorage.getItem(RATE_HISTORY_KEY)) || {};
+    } catch (error) {
+        return {};
+    }
+}
+
+let bcvRateHistory = loadRateHistory();
+
+function saveRateForDate(date, usdRate, eurRate, isManual = false) {
+    if (!date || !usdRate) return;
+    bcvRateHistory[date] = {
+        usdRate: roundBcvRate(usdRate),
+        eurRate: roundBcvRate(eurRate),
+        manual: isManual,
+        savedAt: Date.now()
+    };
+    localStorage.setItem(RATE_HISTORY_KEY, JSON.stringify(bcvRateHistory));
+}
+
+function getRateForDate(date) {
+    const key = date || getLocalDateString();
+    if (bcvRateHistory[key]?.usdRate) return bcvRateHistory[key];
+    if (key === getLocalDateString() && bcvRateData?.usdRate) {
+        return { usdRate: bcvRateData.usdRate, eurRate: bcvRateData.eurRate };
+    }
+    return null;
+}
+
+if (bcvRateData?.usdRate) {
+    const initialRateDate = bcvRateData.updatedAt || bcvRateData.lastCheckedDate || getLocalDateString();
+    if (!bcvRateHistory[initialRateDate]) {
+        saveRateForDate(initialRateDate, bcvRateData.usdRate, bcvRateData.eurRate, bcvRateData.isManual);
+    }
+}
 
 let lastDashboardTotals = { balance: 0, income: 0, expenses: 0, totalDebt: 0 };
 let filterDate = ''; // YYYY-MM-DD
@@ -93,6 +131,7 @@ function setTxDate(value) {
         txDateDisplay.value = next;
         txDateDisplay.removeAttribute('aria-invalid');
     }
+    updateConversionPreview();
 }
 
 function syncTxDateFromDisplay() {
@@ -105,6 +144,7 @@ function syncTxDateFromDisplay() {
         txDateInput.value = '';
         if (typed) txDateDisplay.setAttribute('aria-invalid', 'true');
     }
+    updateConversionPreview();
 }
 
 if (txDateDisplay) {
@@ -225,15 +265,28 @@ function formatEUR(amountEur) {
     return `€${formatted}`;
 }
 
-function convertEurToUsd(amountEur) {
-    if (!bcvRateData?.usdRate || !bcvRateData?.eurRate) return null;
-    const usd = amountEur * (bcvRateData.eurRate / bcvRateData.usdRate);
+function convertEurToUsd(amountEur, date = getLocalDateString()) {
+    const rate = getRateForDate(date);
+    if (!rate?.usdRate || !rate?.eurRate) return null;
+    const usd = amountEur * (rate.eurRate / rate.usdRate);
     return Math.round(usd * 100) / 100;
 }
 
-function convertVesToUsd(amountVes) {
-    if (!bcvRateData?.usdRate) return null;
-    return fromCents(toCents(amountVes / bcvRateData.usdRate));
+function convertVesToUsd(amountVes, date = getLocalDateString()) {
+    const rate = getRateForDate(date);
+    if (!rate?.usdRate) return null;
+    return fromCents(toCents(amountVes / rate.usdRate));
+}
+
+function convertUsdToOriginal(amountUsd, currency, date = getLocalDateString()) {
+    const rate = getRateForDate(date);
+    if (!rate?.usdRate) return null;
+    if (currency === 'VES') return fromCents(toCents(amountUsd * rate.usdRate));
+    if (currency === 'EUR') {
+        if (!rate.eurRate) return null;
+        return Math.round((amountUsd * rate.usdRate / rate.eurRate) * 100) / 100;
+    }
+    return amountUsd;
 }
 
 function getOriginalCurrencyBadge(t) {
@@ -389,6 +442,10 @@ async function fetchBcvRate(forceAuto = false) {
             isManual: false
         };
         localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
+        const historyDate = updatedAt || today;
+        saveRateForDate(historyDate, nextUsd, nextEur);
+        if (today !== historyDate) saveRateForDate(today, nextUsd, nextEur);
+        markLocalChange();
         updateBcvBadge();
         updateVESDisplay();
         updateConversionPreview();
@@ -819,10 +876,12 @@ function startEditDebt(index) {
     if (!d) return;
 
     editingDebtIndex = index;
-    const isVes = d.enteredCurrency === 'VES' && bcvRateData?.usdRate;
+    const savedCurrency = ['USD', 'EUR', 'VES'].includes(d.enteredCurrency) ? d.enteredCurrency : 'USD';
+    const displayAmount = convertUsdToOriginal(d.amount, savedCurrency);
+    const currency = displayAmount === null ? 'USD' : savedCurrency;
     document.getElementById('debt-desc').value = d.desc || '';
-    debtCurrencyEl.value = isVes ? 'VES' : 'USD';
-    debtAmountEl.value = isVes ? fromCents(toCents(d.amount * bcvRateData.usdRate)) : d.amount;
+    debtCurrencyEl.value = currency;
+    debtAmountEl.value = currency === 'USD' ? d.amount : displayAmount;
 
     switchTab('debt');
     formPanelTitle.innerText = 'Editar Deuda';
@@ -982,9 +1041,18 @@ function showConversionError(message, previewEl = conversionPreviewEl) {
     previewEl.style.display = 'block';
 }
 
+function conversionDate() {
+    return txDateInput?.value || getLocalDateString();
+}
+
+function rateMissingMessage(date) {
+    return `No hay tasa guardada para el ${date}. Ajusta la tasa en BCV para esa fecha.`;
+}
+
 function updateConversionPreview() {
     if (!conversionPreviewEl || !currencySelectEl) return;
     const currency = currencySelectEl.value;
+    const date = conversionDate();
     amountInputEl.placeholder = currency === 'VES' ? '0,00 Bs.' : currency === 'EUR' ? '0,00 €' : '0.00';
 
     if (currency === 'USD') {
@@ -992,50 +1060,52 @@ function updateConversionPreview() {
         return;
     }
 
+    const rate = getRateForDate(date);
+    if (!rate?.usdRate || (currency === 'EUR' && !rate.eurRate)) {
+        showConversionError(rateMissingMessage(date));
+        return;
+    }
+
     const rawAmount = parseFloat(amountInputEl.value) || 0;
+    conversionPreviewEl.classList.remove('error');
 
     if (currency === 'VES') {
-        if (!bcvRateData?.usdRate) {
-            showConversionError('Sin tasa BCV para convertir Bs. Verifica tu conexión o ajústala arriba.');
-            return;
-        }
-        conversionPreviewEl.classList.remove('error');
-        const convertedUsd = convertVesToUsd(rawAmount);
-        conversionPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa ${formatRateCompact(bcvRateData.usdRate)} Bs./$`;
-        conversionPreviewEl.style.display = 'block';
-        return;
+        const convertedUsd = convertVesToUsd(rawAmount, date);
+        conversionPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa ${formatRateCompact(rate.usdRate)} Bs./$ del ${date}`;
+    } else {
+        const convertedUsd = convertEurToUsd(rawAmount, date);
+        conversionPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa del ${date}`;
     }
-
-    if (!bcvRateData?.usdRate || !bcvRateData?.eurRate) {
-        showConversionError('Sin tasa BCV para convertir €. Verifica tu conexión o ajústala arriba.');
-        return;
-    }
-
-    conversionPreviewEl.classList.remove('error');
-    const convertedUsd = convertEurToUsd(rawAmount);
-    conversionPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD (${formatVES(convertedUsd)})`;
     conversionPreviewEl.style.display = 'block';
 }
 
 function updateSimpleConversionPreview(amountEl, currencyEl, previewEl) {
     if (!amountEl || !currencyEl || !previewEl) return;
-    const isVes = currencyEl.value === 'VES';
-    amountEl.placeholder = isVes ? '0,00 Bs.' : '0.00';
+    const currency = currencyEl.value;
+    const date = getLocalDateString();
+    amountEl.placeholder = currency === 'VES' ? '0,00 Bs.' : currency === 'EUR' ? '0,00 €' : '0.00';
 
-    if (!isVes) {
+    if (currency === 'USD') {
         hideConversionPreview(previewEl);
         return;
     }
 
-    if (!bcvRateData?.usdRate) {
-        showConversionError('Sin tasa BCV para convertir Bs. Verifica tu conexión o ajústala arriba.', previewEl);
+    const rate = getRateForDate(date);
+    if (!rate?.usdRate || (currency === 'EUR' && !rate.eurRate)) {
+        showConversionError(rateMissingMessage(date), previewEl);
         return;
     }
 
-    previewEl.classList.remove('error');
     const rawAmount = parseFloat(amountEl.value) || 0;
-    const convertedUsd = convertVesToUsd(rawAmount);
-    previewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa ${formatRateCompact(bcvRateData.usdRate)} Bs./$`;
+    previewEl.classList.remove('error');
+
+    if (currency === 'VES') {
+        const convertedUsd = convertVesToUsd(rawAmount, date);
+        previewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa ${formatRateCompact(rate.usdRate)} Bs./$ del ${date}`;
+    } else {
+        const convertedUsd = convertEurToUsd(rawAmount, date);
+        previewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa € ${formatRateCompact(rate.eurRate)} del ${date}`;
+    }
     previewEl.style.display = 'block';
 }
 
@@ -1078,14 +1148,14 @@ transactionForm.addEventListener('submit', (e) => {
 
     let finalUsdAmount = rawAmount;
     if (currency === 'EUR') {
-        const converted = convertEurToUsd(rawAmount);
+        const converted = convertEurToUsd(rawAmount, localDate);
         if (converted === null) {
             updateConversionPreview();
             return;
         }
         finalUsdAmount = converted;
     } else if (currency === 'VES') {
-        const converted = convertVesToUsd(rawAmount);
+        const converted = convertVesToUsd(rawAmount, localDate);
         if (converted === null) {
             updateConversionPreview();
             return;
@@ -1124,7 +1194,14 @@ debtForm.addEventListener('submit', (e) => {
     const rawAmount = parseFloat(debtAmountEl.value);
     const currency = debtCurrencyEl.value;
     let amount = fromCents(toCents(rawAmount));
-    if (currency === 'VES') {
+    if (currency === 'EUR') {
+        const converted = convertEurToUsd(rawAmount);
+        if (converted === null) {
+            updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl);
+            return;
+        }
+        amount = converted;
+    } else if (currency === 'VES') {
         const converted = convertVesToUsd(rawAmount);
         if (converted === null) {
             updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl);
@@ -1157,7 +1234,14 @@ paymentForm.addEventListener('submit', (e) => {
     const rawPayment = parseFloat(paymentAmountEl.value);
     const paymentCurrency = paymentCurrencyEl.value;
     let paymentUsd = fromCents(toCents(rawPayment));
-    if (paymentCurrency === 'VES') {
+    if (paymentCurrency === 'EUR') {
+        const converted = convertEurToUsd(rawPayment);
+        if (converted === null) {
+            updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl);
+            return;
+        }
+        paymentUsd = converted;
+    } else if (paymentCurrency === 'VES') {
         const converted = convertVesToUsd(rawPayment);
         if (converted === null) {
             updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl);
@@ -1173,7 +1257,9 @@ paymentForm.addEventListener('submit', (e) => {
     if (paymentCents > debtCents) {
         const enteredAmount = paymentCurrency === 'VES'
             ? `${formatVesValue(rawPayment)} (≈ ${formatCurrency(paymentUsd)})`
-            : formatCurrency(paymentUsd);
+            : paymentCurrency === 'EUR'
+                ? `${formatEUR(rawPayment)} (≈ ${formatCurrency(paymentUsd)})`
+                : formatCurrency(paymentUsd);
         showAlertModal(
             'No se puede realizar el abono',
             `El monto ingresado (${enteredAmount}) supera el saldo pendiente de la deuda (${formatCurrency(debt.amount)} · ${formatVES(debt.amount)}). Ingresa un monto menor o igual al saldo.`
@@ -1190,7 +1276,7 @@ paymentForm.addEventListener('submit', (e) => {
         type: 'expense',
         date: getLocalDateString(),
         originalCurrency: paymentCurrency,
-        ...(paymentCurrency === 'VES' ? { originalAmount: fromCents(toCents(rawPayment)) } : {})
+        ...(paymentCurrency === 'VES' || paymentCurrency === 'EUR' ? { originalAmount: fromCents(toCents(rawPayment)) } : {})
     });
 
     if (debt.amount <= 0) {
@@ -1674,8 +1760,13 @@ function applyRemotePayload(payload, updatedAt) {
         debts = payload.debts.map(normalizeDebt);
         localStorage.setItem('debts', JSON.stringify(debts));
     }
+    if (payload.rateHistory && typeof payload.rateHistory === 'object') {
+        bcvRateHistory = { ...bcvRateHistory, ...payload.rateHistory };
+        localStorage.setItem(RATE_HISTORY_KEY, JSON.stringify(bcvRateHistory));
+    }
     localStorage.setItem(DATA_UPDATED_KEY, updatedAt || new Date().toISOString());
     updateUI();
+    renderBcvHistory();
 }
 
 async function pushLocalData(session) {
@@ -1688,7 +1779,7 @@ async function pushLocalData(session) {
         },
         body: JSON.stringify({
             user_id: session.user.id,
-            payload: { transactions, debts },
+            payload: { transactions, debts, rateHistory: bcvRateHistory },
             updated_at: updatedAt
         })
     });
@@ -2068,12 +2159,37 @@ const bcvModal = document.getElementById('bcv-modal');
 const bcvForm = document.getElementById('bcv-form');
 const bcvManualInput = document.getElementById('bcv-manual-input');
 const bcvManualEurInput = document.getElementById('bcv-manual-eur-input');
+const bcvDateInput = document.getElementById('bcv-date-input');
+const bcvHistoryEl = document.getElementById('bcv-history');
 const bcvAutoBtn = document.getElementById('bcv-auto-btn');
 const bcvCancelBtn = document.getElementById('bcv-cancel-btn');
 
+function renderBcvHistory() {
+    if (!bcvHistoryEl) return;
+    const dates = Object.keys(bcvRateHistory).sort().reverse().slice(0, 12);
+    if (dates.length === 0) {
+        bcvHistoryEl.innerHTML = '<p class="bcv-history-empty">Aún no hay tasas guardadas.</p>';
+        return;
+    }
+    bcvHistoryEl.innerHTML = `
+        <p class="bcv-history-title">Tasas guardadas</p>
+        ${dates.map(date => {
+            const entry = bcvRateHistory[date];
+            return `<div class="bcv-history-item">
+                <span>${date}${entry.manual ? ' · manual' : ''}</span>
+                <span>$ ${formatRateCompact(entry.usdRate)} · € ${entry.eurRate ? formatRateCompact(entry.eurRate) : '--'}</span>
+            </div>`;
+        }).join('')}
+    `;
+}
+
 function openBcvModal() {
-    bcvManualInput.value = bcvRateData?.usdRate ? bcvRateData.usdRate : '';
-    bcvManualEurInput.value = bcvRateData?.eurRate ? bcvRateData.eurRate : '';
+    const selectedDate = bcvDateInput?.value || getLocalDateString();
+    const storedRate = getRateForDate(selectedDate);
+    bcvManualInput.value = storedRate?.usdRate ? storedRate.usdRate : bcvRateData?.usdRate || '';
+    bcvManualEurInput.value = storedRate?.eurRate ? storedRate.eurRate : bcvRateData?.eurRate || '';
+    if (bcvDateInput) bcvDateInput.value = selectedDate;
+    renderBcvHistory();
     bcvModal.style.display = 'flex';
     focusModal(bcvModal);
 }
@@ -2085,6 +2201,13 @@ function closeBcvModal() {
 bcvRefreshBtn.addEventListener('click', () => fetchBcvRate(true));
 bcvEditBtn.addEventListener('click', openBcvModal);
 bcvCancelBtn.addEventListener('click', closeBcvModal);
+if (bcvDateInput) {
+    bcvDateInput.addEventListener('change', () => {
+        const storedRate = getRateForDate(bcvDateInput.value);
+        bcvManualInput.value = storedRate?.usdRate || '';
+        bcvManualEurInput.value = storedRate?.eurRate || '';
+    });
+}
 
 bcvAutoBtn.addEventListener('click', () => {
     closeBcvModal();
@@ -2095,19 +2218,27 @@ bcvForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const usdRate = roundBcvRate(bcvManualInput.value);
     const eurRate = roundBcvRate(bcvManualEurInput.value);
-    if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) return;
-    bcvRateData = {
-        usdRate,
-        eurRate,
-        updatedAt: getLocalDateString(),
-        lastCheckedDate: getLocalDateString(),
-        lastCheckedAt: Date.now(),
-        isManual: true
-    };
-    localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
-    updateBcvBadge();
-    updateVESDisplay();
+    const rateDate = bcvDateInput?.value || getLocalDateString();
+    if (!isValidTxDate(rateDate) || !Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) return;
+
+    saveRateForDate(rateDate, usdRate, eurRate, true);
+    if (rateDate === getLocalDateString()) {
+        bcvRateData = {
+            usdRate,
+            eurRate,
+            updatedAt: rateDate,
+            lastCheckedDate: rateDate,
+            lastCheckedAt: Date.now(),
+            isManual: true
+        };
+        localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
+        updateBcvBadge();
+        updateVESDisplay();
+    }
     updateConversionPreview();
+    updateDebtPaymentPreviews();
+    renderBcvHistory();
+    markLocalChange();
     closeBcvModal();
 });
 

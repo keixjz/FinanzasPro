@@ -17,12 +17,12 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#f03244">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <script>window.SITE_VERSION = "2026-11-28T17-33-25Z";</script>
+    <script>window.SITE_VERSION = "2026-11-28T17-38-41Z";</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="style.css?v=2026-11-28T17-33-25Z">
+    <link rel="stylesheet" href="style.css?v=2026-11-28T17-38-41Z">
 </head>
 <body>
     <div id="offline-banner" class="offline-banner" role="status" style="display: none;">Sin conexión · usando datos guardados</div>
@@ -141,8 +141,8 @@
                                 <input type="number" id="amount" step="any" min="0.01" placeholder="0.00" required>
                                 <select id="currency" aria-label="Moneda">
                                     <option value="USD">USD ($)</option>
-                                    <option value="VES">Bs (Bs.)</option>
                                     <option value="EUR">EUR (€)</option>
+                                    <option value="VES">Bs (Bs.)</option>
                                 </select>
                             </div>
                             <div id="conversion-preview" class="conversion-preview" style="display: none;"></div>
@@ -192,6 +192,7 @@
                                 <input type="number" id="debt-amount" step="any" min="0.01" placeholder="0.00" required>
                                 <select id="debt-currency" aria-label="Moneda de la deuda">
                                     <option value="USD">USD ($)</option>
+                                    <option value="EUR">EUR (€)</option>
                                     <option value="VES">Bs (Bs.)</option>
                                 </select>
                             </div>
@@ -214,6 +215,7 @@
                                 <input type="number" id="payment-amount" step="any" min="0.01" placeholder="0.00" required>
                                 <select id="payment-currency" aria-label="Moneda del abono">
                                     <option value="USD">USD ($)</option>
+                                    <option value="EUR">EUR (€)</option>
                                     <option value="VES">Bs (Bs.)</option>
                                 </select>
                             </div>
@@ -315,8 +317,12 @@
     <div id="bcv-modal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="bcv-modal-title">
         <div class="modal-content confirm-modal-card card">
             <h3 id="bcv-modal-title" class="section-title">Tasa de cambio BCV</h3>
-            <p class="confirm-message">Se obtiene automáticamente de la tasa oficial del día (<a href="https://www.bcv.org.ve/" target="_blank" rel="noopener noreferrer" class="bcv-inline-link">bcv.org.ve</a>). También puedes ajustarla manualmente:</p>
+            <p class="confirm-message">Se obtiene automáticamente de la tasa oficial del día (<a href="https://www.bcv.org.ve/" target="_blank" rel="noopener noreferrer" class="bcv-inline-link">bcv.org.ve</a>). También puedes guardar la tasa de una fecha anterior para registrar movimientos olvidados:</p>
             <form id="bcv-form">
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label for="bcv-date-input">Fecha de la tasa</label>
+                    <input type="date" id="bcv-date-input" required>
+                </div>
                 <div class="form-group" style="margin-bottom: 1.25rem;">
                     <label for="bcv-manual-input">Tasa USD (Bs. por $1)</label>
                     <input type="number" id="bcv-manual-input" step="0.0001" min="0.0001" placeholder="Ej. 928.5454" required>
@@ -331,6 +337,7 @@
                     <button type="submit" class="btn-danger">Guardar</button>
                 </div>
             </form>
+            <div id="bcv-history" class="bcv-history"></div>
         </div>
     </div>
 
@@ -420,7 +427,7 @@
         </div>
     </div>
 
-    <script src="script.js?v=2026-11-28T17-33-25Z"></script>
-    <script src="updater.js?v=2026-11-28T17-33-25Z"></script>
+    <script src="script.js?v=2026-11-28T17-38-41Z"></script>
+    <script src="updater.js?v=2026-11-28T17-38-41Z"></script>
 </body>
 </html>
