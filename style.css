@@ -1200,6 +1200,78 @@ input[type="date"] {
     color: var(--text-main);
 }
 
+/* Opciones secundarias del acceso: sin bordes grisáceos. */
+.auth-actions {
+    grid-template-columns: 1fr;
+    margin-top: 0.35rem;
+}
+
+.auth-actions .btn-secondary {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 0;
+    padding: 0.72rem 1rem;
+    border: none;
+    border-radius: 10px;
+    background: var(--primary-soft);
+    color: var(--text-main);
+    font: 600 0.78rem 'Outfit', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.auth-actions .btn-secondary:hover {
+    background: rgba(240, 50, 68, 0.24);
+    border-color: transparent;
+    color: var(--text-main);
+    transform: translateY(-1px);
+}
+
+.auth-links {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.55rem;
+}
+
+.auth-links .auth-magic,
+#auth-offline.auth-magic {
+    flex: 1;
+    width: 100%;
+    margin-top: 0;
+    padding: 0.45rem 0.5rem;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 500 0.74rem 'Outfit', sans-serif;
+    text-transform: none;
+    letter-spacing: 0;
+    cursor: pointer;
+    transition: color 0.2s ease, background 0.2s ease;
+}
+
+.auth-links .auth-magic:hover,
+#auth-offline.auth-magic:hover {
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+
+#auth-choice .btn-secondary {
+    border: none;
+    border-radius: 10px;
+    background: var(--surface-elevated);
+    color: var(--text-main);
+}
+
+#auth-choice .btn-secondary:hover {
+    background: var(--primary-soft);
+    border-color: transparent;
+    color: var(--text-main);
+}
+
 .btn-danger {
     background: var(--primary);
     border: 1px solid var(--primary);
