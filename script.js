@@ -1969,7 +1969,7 @@ async function sendMagicLink() {
             body: JSON.stringify({
                 email,
                 create_user: true,
-                emailRedirectTo: `${location.origin}${location.pathname}`
+                email_redirect_to: `${location.origin}${location.pathname}`
             })
         });
         if (!response.ok) throw new Error(await readAuthError(response));
@@ -2015,12 +2015,12 @@ async function signUpWithPassword() {
         const response = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
             method: 'POST',
             headers: sbHeaders(),
-            body: JSON.stringify({ email, password, emailRedirectTo: `${location.origin}${location.pathname}` })
+            body: JSON.stringify({ email, password, email_redirect_to: `${location.origin}${location.pathname}` })
         });
         if (!response.ok) throw new Error(await readAuthError(response));
         const data = await response.json();
         if (applyAuthData(data)) return;
-        if (status) status.textContent = `Cuenta creada. Revisa ${email} para confirmarla y luego entra con tu contraseña.`;
+        if (status) status.textContent = `Cuenta creada. Revisa ${email} y abre el enlace de confirmación: entrarás automáticamente.`;
     } catch (error) {
         if (status) status.textContent = error.message || 'No se pudo crear la cuenta.';
     }
