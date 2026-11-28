@@ -2430,9 +2430,24 @@ window.addEventListener('online', () => {
 window.addEventListener('offline', updateOfflineBanner);
 updateOfflineBanner();
 
+const splashStartedAt = Date.now();
+const splashScreen = document.getElementById('splash-screen');
+let splashHideScheduled = false;
+
+function scheduleSplashHide() {
+    if (splashHideScheduled || !splashScreen) return;
+    splashHideScheduled = true;
+    const remaining = Math.max(0, 800 - (Date.now() - splashStartedAt));
+    setTimeout(() => {
+        splashScreen.classList.add('is-hidden');
+        setTimeout(() => { splashScreen.style.display = 'none'; }, 450);
+    }, remaining);
+}
+
 // Initial Load
 setTxDate(getLocalDateString());
 updateBcvBadge();
 updateUI();
 fetchBcvRate();
-initCloudSync();
+Promise.resolve(initCloudSync()).then(scheduleSplashHide, scheduleSplashHide);
+setTimeout(scheduleSplashHide, 2500);
