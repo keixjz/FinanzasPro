@@ -269,6 +269,12 @@ body {
     border-color: rgba(240, 50, 68, 0.5);
     box-shadow: 0 0 30px rgba(240, 50, 68, 0.12), inset 0 0 24px rgba(240, 50, 68, 0.04);
     padding: 1.25rem 1.35rem;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.flow-chart-card.is-positive {
+    border-color: rgba(24, 224, 131, 0.48);
+    box-shadow: 0 0 30px rgba(24, 224, 131, 0.12), inset 0 0 24px rgba(24, 224, 131, 0.04);
 }
 
 .chart-card-header {

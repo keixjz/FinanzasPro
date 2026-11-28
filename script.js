@@ -318,41 +318,86 @@ function renderSparklines() {
 }
 
 // Flow Chart Data Builder
+let flowChartMeta = [];
+
 function buildFlowChartSeries() {
-    if (chartRange === 'week') {
-        const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-        const labels = [];
-        const values = [];
-        for (let offset = 6; offset >= 0; offset--) {
-            const d = new Date();
-            d.setDate(d.getDate() - offset);
-            const dateStr = getLocalDateString(d);
-            labels.push(dayNames[d.getDay()]);
-            const dayNet = transactions
-                .filter(t => t.date === dateStr)
-                .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
-            values.push(dayNet);
+    const daysWindow = chartRange === 'week' ? 7 : 30;
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - (daysWindow - 1));
+    const cutoffStr = getLocalDateString(cutoffDate);
+
+    const ordered = transactions
+        .map((t, idx) => ({ ...t, _idx: idx }))
+        .sort((a, b) => (a.date || '').localeCompare(b.date || '') || a._idx - b._idx);
+
+    let startingBalance = 0;
+    const inWindow = [];
+
+    ordered.forEach(t => {
+        const delta = t.type === 'income' ? t.amount : -t.amount;
+        if ((t.date || '') < cutoffStr) {
+            startingBalance += delta;
+        } else {
+            inWindow.push(t);
         }
-        return { labels, values };
+    });
+
+    startingBalance = Math.round(startingBalance * 100) / 100;
+
+    if (inWindow.length === 0 && startingBalance === 0) {
+        if (chartRange === 'week') {
+            const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+            const labels = [];
+            for (let offset = 6; offset >= 0; offset--) {
+                const d = new Date();
+                d.setDate(d.getDate() - offset);
+                labels.push(dayNames[d.getDay()]);
+            }
+            const zeros = labels.map(() => 0);
+            return {
+                labels,
+                values: zeros,
+                pointColors: zeros.map(() => '#f03244'),
+                meta: zeros.map(() => null)
+            };
+        }
+
+        const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+        const now = new Date();
+        const labels = [];
+        for (let offset = 5; offset >= 0; offset--) {
+            const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+            labels.push(monthNames[d.getMonth()]);
+        }
+        const zeros = labels.map(() => 0);
+        return {
+            labels,
+            values: zeros,
+            pointColors: zeros.map(() => '#f03244'),
+            meta: zeros.map(() => null)
+        };
     }
 
-    // Monthly view: group by month (last 6 months) or days if current month only
-    const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const now = new Date();
-    const labels = [];
-    const values = [];
+    const incomeColor = getComputedStyle(document.documentElement).getPropertyValue('--income').trim();
+    const expenseColor = getComputedStyle(document.documentElement).getPropertyValue('--expense').trim();
 
-    for (let offset = 5; offset >= 0; offset--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-        const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        labels.push(monthNames[d.getMonth()]);
-        const monthNet = transactions
-            .filter(t => (t.date || '').startsWith(ym))
-            .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
-        values.push(monthNet);
-    }
+    const labels = ['Inicio'];
+    const values = [startingBalance];
+    const pointColors = [startingBalance > 0 ? incomeColor : (startingBalance < 0 ? expenseColor : '#7e8290')];
+    const meta = [null];
 
-    return { labels, values };
+    let running = startingBalance;
+    inWindow.forEach(t => {
+        running = Math.round((running + (t.type === 'income' ? t.amount : -t.amount)) * 100) / 100;
+        const shortDesc = (t.desc || '').trim();
+        const label = shortDesc.length > 12 ? `${shortDesc.slice(0, 11)}…` : (shortDesc || t.date);
+        labels.push(label);
+        values.push(running);
+        pointColors.push(t.type === 'income' ? incomeColor : expenseColor);
+        meta.push(t);
+    });
+
+    return { labels, values, pointColors, meta };
 }
 
 // Update Dashboard
@@ -384,19 +429,38 @@ function updateUI() {
 
 function updateCharts() {
     const ctxFlow = document.getElementById('flowChart').getContext('2d');
-    const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
+    const flowCardEl = document.querySelector('.flow-chart-card');
+    const incomeColor = getComputedStyle(document.documentElement).getPropertyValue('--income').trim();
+    const expenseColor = getComputedStyle(document.documentElement).getPropertyValue('--expense').trim();
 
-    const { labels, values } = buildFlowChartSeries();
+    const { labels, values, pointColors, meta } = buildFlowChartSeries();
+    flowChartMeta = meta;
 
-    const flowGradient = ctxFlow.createLinearGradient(0, 0, 0, 260);
-    flowGradient.addColorStop(0, 'rgba(240, 50, 68, 0.36)');
-    flowGradient.addColorStop(0.7, 'rgba(240, 50, 68, 0.12)');
-    flowGradient.addColorStop(1, 'rgba(240, 50, 68, 0.0)');
+    const latestValue = values.length > 0 ? values[values.length - 1] : 0;
+    if (flowCardEl) {
+        flowCardEl.classList.toggle('is-positive', latestValue > 0);
+    }
+
+    const segmentBorderColor = (ctx) => {
+        const y0 = ctx.p0.parsed.y;
+        const y1 = ctx.p1.parsed.y;
+        if (y1 < 0 || y1 < y0) return expenseColor;
+        if (y1 > y0 || y1 > 0) return incomeColor;
+        return expenseColor;
+    };
+
+    const segmentBgColor = (ctx) => {
+        const y0 = ctx.p0.parsed.y;
+        const y1 = ctx.p1.parsed.y;
+        if (y1 < 0 || y1 < y0) return 'rgba(240, 50, 68, 0.22)';
+        if (y1 > y0 || y1 > 0) return 'rgba(24, 224, 131, 0.20)';
+        return 'rgba(240, 50, 68, 0.05)';
+    };
 
     if (flowChartInstance) {
         flowChartInstance.data.labels = labels;
         flowChartInstance.data.datasets[0].data = values;
-        flowChartInstance.data.datasets[0].backgroundColor = flowGradient;
+        flowChartInstance.data.datasets[0].pointBackgroundColor = pointColors;
         flowChartInstance.update();
     } else {
         flowChartInstance = new Chart(ctxFlow, {
@@ -406,16 +470,20 @@ function updateCharts() {
                 datasets: [{
                     label: 'Flujo neto (USD)',
                     data: values,
-                    borderColor: primaryColor,
-                    borderWidth: 2.2,
-                    backgroundColor: flowGradient,
+                    borderColor: expenseColor,
+                    borderWidth: 2.4,
+                    backgroundColor: 'rgba(240, 50, 68, 0.14)',
                     fill: true,
-                    tension: 0.42,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    pointBackgroundColor: primaryColor,
+                    tension: 0.35,
+                    pointRadius: 3.5,
+                    pointHoverRadius: 5.5,
+                    pointBackgroundColor: pointColors,
                     pointBorderColor: '#0f0f13',
-                    pointBorderWidth: 1.5
+                    pointBorderWidth: 1.5,
+                    segment: {
+                        borderColor: segmentBorderColor,
+                        backgroundColor: segmentBgColor
+                    }
                 }]
             },
             options: {
@@ -426,12 +494,23 @@ function updateCharts() {
                     legend: { display: false },
                     tooltip: {
                         backgroundColor: '#15151b',
-                        borderColor: 'rgba(240, 50, 68, 0.45)',
+                        borderColor: 'rgba(255, 255, 255, 0.14)',
                         borderWidth: 1,
                         titleColor: '#f5f5f7',
                         bodyColor: '#f5f5f7',
                         callbacks: {
-                            label: (ctx) => ` ${formatCurrency(ctx.parsed.y)}`
+                            title: (items) => {
+                                const idx = items[0]?.dataIndex;
+                                const tx = flowChartMeta[idx];
+                                return tx ? `${tx.desc} (${tx.date})` : (items[0]?.label || '');
+                            },
+                            label: (ctx) => {
+                                const tx = flowChartMeta[ctx.dataIndex];
+                                const balText = `Balance: ${formatCurrency(ctx.parsed.y)}`;
+                                if (!tx) return ` ${balText}`;
+                                const sign = tx.type === 'income' ? '+' : '-';
+                                return [` Movimiento: ${sign}${formatCurrency(tx.amount)}`, ` ${balText}`];
+                            }
                         }
                     }
                 },
