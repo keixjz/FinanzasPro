@@ -2020,7 +2020,12 @@ async function signUpWithPassword() {
         if (!response.ok) throw new Error(await readAuthError(response));
         const data = await response.json();
         if (applyAuthData(data)) return;
-        if (status) status.textContent = `Cuenta creada. Revisa ${email} y abre el enlace de confirmación: entrarás automáticamente.`;
+        const verificationMessage = `Correo de verificación enviado a ${email}. Revisa tu bandeja de entrada y abre el enlace en este mismo navegador para entrar automáticamente.`;
+        if (status) status.textContent = verificationMessage;
+        showAlertModal(
+            'Correo de verificación enviado',
+            `Te enviamos un enlace de confirmación a ${email}. Ábrelo en este mismo navegador/dispositivo y entrarás automáticamente.`
+        );
     } catch (error) {
         if (status) status.textContent = error.message || 'No se pudo crear la cuenta.';
     }
