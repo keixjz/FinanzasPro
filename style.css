@@ -85,8 +85,16 @@ body {
 .brand-logo {
     display: inline-flex;
     align-items: center;
+    gap: 0.6rem;
     color: var(--text-main);
     text-decoration: none;
+}
+
+.brand-k {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+    display: block;
 }
 
 .brand-wordmark {
@@ -118,7 +126,13 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 0.75rem;
     margin-bottom: 1.2rem;
+}
+
+.brand-k-large {
+    width: 56px;
+    height: 56px;
 }
 
 .brand-wordmark-large {
@@ -178,6 +192,17 @@ body {
     font-weight: 500;
     letter-spacing: 0.32em;
     text-transform: uppercase;
+}
+
+.splash-logo {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.brand-k-splash {
+    width: clamp(72px, 17vw, 116px);
+    height: clamp(72px, 17vw, 116px);
 }
 
 @keyframes splash-in {
