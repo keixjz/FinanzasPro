@@ -688,32 +688,88 @@ select:focus {
 
 input[type="date"] {
     color-scheme: dark;
-    cursor: pointer;
 }
 
-#tx-date {
-    display: block;
+.date-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.date-field #tx-date-display {
+    flex: 1;
+    min-width: 0;
     width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    font-size: 0.85rem;
-    padding: 0.62rem 0.6rem;
+    padding-right: 2.4rem;
+    letter-spacing: 0.01em;
 }
 
-#tx-date::-webkit-datetime-edit,
-#tx-date::-webkit-datetime-edit-fields-wrapper,
-#tx-date::-webkit-datetime-edit-text,
-#tx-date::-webkit-datetime-edit-month-field,
-#tx-date::-webkit-datetime-edit-day-field,
-#tx-date::-webkit-datetime-edit-year-field {
-    min-width: 0;
+.date-field #tx-date-display[aria-invalid="true"] {
+    border-color: var(--primary);
+}
+
+#tx-date.native-date-input {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    pointer-events: none;
     padding: 0;
+    border: none;
 }
 
-#tx-date::-webkit-calendar-picker-indicator {
-    margin-left: auto;
-    flex-shrink: 0;
-    opacity: 0.75;
+.date-open-btn {
+    position: absolute;
+    right: 0.3rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 6px;
+    transition: color 0.2s ease, background 0.2s ease;
+}
+
+.date-open-btn:hover {
+    color: var(--primary);
+    background: var(--surface-hover);
+}
+
+.date-hint {
+    margin-top: 0.3rem;
+    font-size: 0.68rem;
+    color: var(--text-muted);
+}
+
+.offline-banner {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1500;
+    padding: 0.45rem 0.9rem;
+    border-radius: 0 0 8px 8px;
+    background: rgba(240, 50, 68, 0.92);
+    color: #fff;
+    font: 600 0.75rem 'Outfit', sans-serif;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.chart-offline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--text-muted);
+    font-size: 0.82rem;
 }
 
 #date-filter::-webkit-calendar-picker-indicator {
@@ -1095,9 +1151,9 @@ tr:last-child td {
         display: none;
     }
 
-    #tx-date {
-        font-size: 0.8rem;
-        padding: 0.6rem 0.45rem;
+    .date-field #tx-date-display {
+        font-size: 0.85rem;
+        padding: 0.6rem 2.2rem 0.6rem 0.5rem;
     }
 
     .form-card {

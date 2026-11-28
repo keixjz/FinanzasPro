@@ -68,6 +68,60 @@ const formPanelTitle = document.getElementById('form-panel-title');
 const txSubmitBtn = document.getElementById('tx-submit');
 const debtSubmitBtn = document.getElementById('debt-submit');
 const txDateInput = document.getElementById('tx-date');
+const txDateDisplay = document.getElementById('tx-date-display');
+const txDateOpenBtn = document.getElementById('tx-date-open');
+const TX_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidTxDate(value) {
+    if (!TX_DATE_PATTERN.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const parsed = new Date(year, month - 1, day);
+    return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+}
+
+function setTxDate(value) {
+    const next = isValidTxDate(value) ? value : getLocalDateString();
+    txDateInput.value = next;
+    if (txDateDisplay) {
+        txDateDisplay.value = next;
+        txDateDisplay.removeAttribute('aria-invalid');
+    }
+}
+
+function syncTxDateFromDisplay() {
+    if (!txDateDisplay) return;
+    const typed = txDateDisplay.value.trim();
+    if (isValidTxDate(typed)) {
+        txDateInput.value = typed;
+        txDateDisplay.removeAttribute('aria-invalid');
+    } else {
+        txDateInput.value = '';
+        if (typed) txDateDisplay.setAttribute('aria-invalid', 'true');
+    }
+}
+
+if (txDateDisplay) {
+    txDateDisplay.addEventListener('input', syncTxDateFromDisplay);
+    txDateDisplay.addEventListener('blur', () => {
+        if (isValidTxDate(txDateDisplay.value.trim())) setTxDate(txDateDisplay.value.trim());
+        else setTxDate(txDateInput.value || getLocalDateString());
+    });
+}
+
+txDateInput.addEventListener('change', () => {
+    if (txDateInput.value) setTxDate(txDateInput.value);
+});
+
+if (txDateOpenBtn) {
+    txDateOpenBtn.addEventListener('click', () => {
+        try {
+            if (typeof txDateInput.showPicker === 'function') txDateInput.showPicker();
+            else txDateInput.click();
+        } catch (error) {
+            txDateInput.focus();
+        }
+    });
+}
 
 const TRASH_ICON_SVG = `
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -484,6 +538,12 @@ function updateUI() {
 }
 
 function updateCharts() {
+    if (typeof Chart === 'undefined') {
+        const wrap = document.querySelector('.canvas-wrap');
+        if (wrap) wrap.innerHTML = '<div class="chart-offline">Gráfica no disponible sin conexión</div>';
+        return;
+    }
+
     const ctxFlow = document.getElementById('flowChart').getContext('2d');
     const flowCardEl = document.querySelector('.flow-chart-card');
     const incomeColor = getComputedStyle(document.documentElement).getPropertyValue('--income').trim();
@@ -693,7 +753,7 @@ function resetTransactionForm() {
     editingTransactionIndex = null;
     txSubmitBtn.textContent = 'Agregar Registro';
     formPanelTitle.innerText = 'Nuevo Registro';
-    txDateInput.value = getLocalDateString();
+    setTxDate(getLocalDateString());
     setTransactionType('income');
     updateEurPreview();
     syncEditControls();
@@ -717,7 +777,7 @@ function startEditTransaction(index) {
     document.getElementById('desc').value = t.desc || '';
     amountInputEl.value = isEur ? t.originalAmount : t.amount;
     currencySelectEl.value = isEur ? 'EUR' : 'USD';
-    txDateInput.value = t.date || getLocalDateString();
+    setTxDate(t.date || getLocalDateString());
     setTransactionType(t.type === 'expense' ? 'expense' : 'income');
 
     switchTab('transaction');
@@ -912,7 +972,13 @@ document.querySelectorAll('.range-switch').forEach(btn => {
 transactionForm.addEventListener('submit', (e) => {
     e.preventDefault();
 
-    const localDate = txDateInput.value || getLocalDateString();
+    syncTxDateFromDisplay();
+    if (!txDateInput.value) {
+        showAlertModal('Fecha inválida', 'Escribe la fecha en formato AAAA-MM-DD o usa el botón de calendario.');
+        if (txDateDisplay) txDateDisplay.focus();
+        return;
+    }
+    const localDate = txDateInput.value;
     const rawAmount = parseFloat(amountInputEl.value);
     const currency = currencySelectEl.value;
     const selectedType = typeHiddenEl.value || 'income';
@@ -1404,8 +1470,18 @@ if (themeToggleBtn) {
 }
 applyTheme(document.documentElement.dataset.theme || 'dark');
 
+// Offline status
+function updateOfflineBanner() {
+    const banner = document.getElementById('offline-banner');
+    if (!banner) return;
+    banner.style.display = navigator.onLine ? 'none' : 'block';
+}
+window.addEventListener('online', updateOfflineBanner);
+window.addEventListener('offline', updateOfflineBanner);
+updateOfflineBanner();
+
 // Initial Load
-txDateInput.value = getLocalDateString();
+setTxDate(getLocalDateString());
 updateBcvBadge();
 updateUI();
 fetchBcvRate();

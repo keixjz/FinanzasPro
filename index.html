@@ -17,14 +17,15 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#f03244">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <script>window.SITE_VERSION = "2026-11-28T14-56-26Z";</script>
+    <script>window.SITE_VERSION = "2026-11-28T15-04-58Z";</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="style.css?v=2026-11-28T14-56-26Z">
+    <link rel="stylesheet" href="style.css?v=2026-11-28T15-04-58Z">
 </head>
 <body>
+    <div id="offline-banner" class="offline-banner" role="status" style="display: none;">Sin conexión · usando datos guardados</div>
     <div class="container">
         <header class="app-header">
             <h1 class="brand-logo">Finanzas<span class="brand-pill">kei</span></h1>
@@ -130,8 +131,20 @@
                             <div id="eur-preview" class="conversion-preview" style="display: none;"></div>
                         </div>
                         <div class="form-group">
-                            <label for="tx-date">Fecha</label>
-                            <input type="date" id="tx-date" required>
+                            <label for="tx-date-display">Fecha</label>
+                            <div class="date-field">
+                                <input type="text" id="tx-date-display" inputmode="numeric" placeholder="AAAA-MM-DD" autocomplete="off" required>
+                                <input type="date" id="tx-date" class="native-date-input" tabindex="-1" aria-hidden="true">
+                                <button type="button" id="tx-date-open" class="date-open-btn" title="Abrir calendario" aria-label="Abrir calendario">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                                        <line x1="16" y1="2" x2="16" y2="6"></line>
+                                        <line x1="8" y1="2" x2="8" y2="6"></line>
+                                        <line x1="3" y1="10" x2="21" y2="10"></line>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div class="date-hint">Formato: AAAA-MM-DD</div>
                         </div>
                         <div class="form-group">
                             <label>Tipo</label>
@@ -300,7 +313,7 @@
         </div>
     </div>
 
-    <script src="script.js?v=2026-11-28T14-56-26Z"></script>
-    <script src="updater.js?v=2026-11-28T14-56-26Z"></script>
+    <script src="script.js?v=2026-11-28T15-04-58Z"></script>
+    <script src="updater.js?v=2026-11-28T15-04-58Z"></script>
 </body>
 </html>
