@@ -2,6 +2,7 @@
 const BCV_PRIMARY_URL = 'https://rates.dolarvzla.com/bcv/current.json';
 const BCV_USD_API_URL = 'https://ve.dolarapi.com/v1/dolares/oficial';
 const BCV_EUR_API_URL = 'https://ve.dolarapi.com/v1/euros/oficial';
+
 let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
 let debts = JSON.parse(localStorage.getItem('debts')) || [];
 const rawBcvData = JSON.parse(localStorage.getItem('bcvRateData'));
@@ -14,9 +15,13 @@ let bcvRateData = rawBcvData
         isManual: Boolean(rawBcvData.isManual)
     }
     : null;
+
 let lastDashboardTotals = { balance: 0, income: 0, expenses: 0, totalDebt: 0 };
 let filterDate = ''; // YYYY-MM-DD
-let searchText = ''; 
+let searchText = '';
+let debtSearchText = '';
+let chartRange = 'month'; // 'month' | 'week'
+let pendingConfirmAction = null;
 let flowChartInstance = null;
 let debtChartInstance = null;
 
@@ -36,30 +41,43 @@ const transactionList = document.getElementById('transaction-list');
 const debtList = document.getElementById('debt-list');
 const transactionForm = document.getElementById('transaction-form');
 const debtForm = document.getElementById('debt-form');
+const paymentForm = document.getElementById('payment-form');
+const formPanelTitle = document.getElementById('form-panel-title');
+
+const TRASH_ICON_SVG = `
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <polyline points="3 6 5 6 21 6"></polyline>
+    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+    <path d="M10 11v6"></path>
+    <path d="M14 11v6"></path>
+    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+</svg>`;
 
 // Tab Switching Logic
 function switchTab(tab) {
     const tabs = document.querySelectorAll('.tab');
     tabs.forEach(t => t.classList.remove('active'));
-    
+
     transactionForm.style.display = 'none';
     debtForm.style.display = 'none';
-    const paymentForm = document.getElementById('payment-form');
     paymentForm.style.display = 'none';
-    
+
     if (tab === 'transaction') {
         document.querySelector('.tab:nth-child(1)').classList.add('active');
         transactionForm.style.display = 'block';
+        formPanelTitle.innerText = 'Nuevo Registro';
     } else if (tab === 'debt') {
         document.querySelector('.tab:nth-child(2)').classList.add('active');
         debtForm.style.display = 'block';
+        formPanelTitle.innerText = 'Nueva Deuda';
     } else if (tab === 'payment') {
         document.querySelector('.tab:nth-child(3)').classList.add('active');
         paymentForm.style.display = 'block';
+        formPanelTitle.innerText = 'Abonar Deuda';
     }
 }
 
-// Format Currency
+// Formatting Helpers
 function formatCurrency(num) {
     return new Intl.NumberFormat('en-US', {
         style: 'currency',
@@ -68,7 +86,6 @@ function formatCurrency(num) {
     }).format(num);
 }
 
-// Format Venezuelan Bolívares (VES)
 function formatVES(amountUsd) {
     if (!bcvRateData || !bcvRateData.usdRate) return 'Bs. --';
     const amountVes = amountUsd * bcvRateData.usdRate;
@@ -109,6 +126,14 @@ function formatRateCompact(rate) {
     }).format(rate);
 }
 
+function getLocalDateString(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+// BCV Rate Management
 function updateBcvBadge(statusText = null) {
     const bcvBadgeEl = document.getElementById('bcv-badge');
     if (statusText) {
@@ -160,7 +185,7 @@ async function fetchSingleRate(url) {
     const data = await response.json();
     const rate = parseFloat(data.promedio ?? data.venta ?? data.compra);
     if (!Number.isFinite(rate) || rate <= 0) throw new Error('Tasa inválida');
-    return { rate, updatedAt: data.fechaActualizacion || new Date().toISOString() };
+    return { rate, updatedAt: data.fechaActualizacion || getLocalDateString() };
 }
 
 async function fetchBcvRate(forceAuto = false) {
@@ -225,31 +250,96 @@ async function fetchBcvRate(forceAuto = false) {
     }
 }
 
-// Get current local date in YYYY-MM-DD format
-function getLocalDateString(date = new Date()) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+// Sparklines
+function buildSparklineSVG(values, strokeColor) {
+    const pts = values.length >= 2 ? values : [0, 0.2, 0.1, 0.35, 0.25, 0.4, 0.3];
+    const min = Math.min(...pts);
+    const max = Math.max(...pts);
+    const span = max - min || 1;
+    const stepX = 80 / (pts.length - 1);
+
+    const coords = pts.map((v, i) => {
+        const x = (i * stepX).toFixed(1);
+        const y = (20 - ((v - min) / span) * 15 - 2).toFixed(1);
+        return `${x},${y}`;
+    }).join(' ');
+
+    return `<polyline fill="none" stroke="${strokeColor}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${coords}" style="filter: drop-shadow(0 0 3px ${strokeColor});" />`;
+}
+
+function renderSparklines() {
+    const recent = transactions.slice(-8);
+    const balanceSeries = [];
+    let running = 0;
+    recent.forEach(t => {
+        running += t.type === 'income' ? t.amount : -t.amount;
+        balanceSeries.push(running);
+    });
+
+    const incomeSeries = recent.filter(t => t.type === 'income').map(t => t.amount);
+    const expenseSeries = recent.filter(t => t.type === 'expense').map(t => t.amount);
+    const debtSeries = debts.slice(-8).map(d => d.amount);
+
+    const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
+    const incomeColor = getComputedStyle(document.documentElement).getPropertyValue('--income').trim();
+
+    document.getElementById('spark-balance').innerHTML = buildSparklineSVG(balanceSeries, primaryColor);
+    document.getElementById('spark-income').innerHTML = buildSparklineSVG(incomeSeries, incomeColor);
+    document.getElementById('spark-expenses').innerHTML = buildSparklineSVG(expenseSeries, primaryColor);
+    document.getElementById('spark-debt').innerHTML = buildSparklineSVG(debtSeries.length >= 2 ? debtSeries : [0.5, 0.5], primaryColor);
+}
+
+// Flow Chart Data Builder
+function buildFlowChartSeries() {
+    if (chartRange === 'week') {
+        const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+        const labels = [];
+        const values = [];
+        for (let offset = 6; offset >= 0; offset--) {
+            const d = new Date();
+            d.setDate(d.getDate() - offset);
+            const dateStr = getLocalDateString(d);
+            labels.push(dayNames[d.getDay()]);
+            const dayNet = transactions
+                .filter(t => t.date === dateStr)
+                .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
+            values.push(dayNet);
+        }
+        return { labels, values };
+    }
+
+    // Monthly view: group by month (last 6 months) or days if current month only
+    const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const now = new Date();
+    const labels = [];
+    const values = [];
+
+    for (let offset = 5; offset >= 0; offset--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+        const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        labels.push(monthNames[d.getMonth()]);
+        const monthNet = transactions
+            .filter(t => (t.date || '').startsWith(ym))
+            .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
+        values.push(monthNet);
+    }
+
+    return { labels, values };
 }
 
 // Update Dashboard
 function updateUI() {
-    // Transactions calculations
     const income = transactions
         .filter(t => t.type === 'income')
         .reduce((acc, t) => acc + t.amount, 0);
-    
+
     const expenses = transactions
         .filter(t => t.type === 'expense')
         .reduce((acc, t) => acc + t.amount, 0);
-    
-    const balance = income - expenses;
 
-    // Debt calculations
+    const balance = income - expenses;
     const totalDebt = debts.reduce((acc, d) => acc + d.amount, 0);
 
-    // Update Cards
     lastDashboardTotals = { balance, income, expenses, totalDebt };
     balanceEl.innerText = formatCurrency(balance);
     incomeEl.innerText = formatCurrency(income);
@@ -257,62 +347,94 @@ function updateUI() {
     debtEl.innerText = formatCurrency(totalDebt);
     updateVESDisplay();
 
-    // Render Lists and Selectors
     renderTransactions();
     renderDebts();
     populateDebtSelect();
-    updateCharts(income, expenses, balance, totalDebt);
+    renderSparklines();
+    updateCharts(balance, totalDebt);
 }
 
-function updateCharts(income, expenses, balance, totalDebt) {
+function updateCharts(balance, totalDebt) {
     const ctxFlow = document.getElementById('flowChart').getContext('2d');
     const ctxDebt = document.getElementById('debtChart').getContext('2d');
-
     const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
-    const incomeColor = getComputedStyle(document.documentElement).getPropertyValue('--income').trim();
-    const expenseColor = getComputedStyle(document.documentElement).getPropertyValue('--expense').trim();
-    const textColor = '#ffffff';
 
-    // Chart 1: Flow Comparison (Ingresos vs Egresos vs Balance)
+    const { labels, values } = buildFlowChartSeries();
+
+    const flowGradient = ctxFlow.createLinearGradient(0, 0, 0, 260);
+    flowGradient.addColorStop(0, 'rgba(240, 50, 68, 0.36)');
+    flowGradient.addColorStop(0.7, 'rgba(240, 50, 68, 0.12)');
+    flowGradient.addColorStop(1, 'rgba(240, 50, 68, 0.0)');
+
     if (flowChartInstance) {
-        flowChartInstance.data.datasets[0].data = [income, expenses, balance];
+        flowChartInstance.data.labels = labels;
+        flowChartInstance.data.datasets[0].data = values;
+        flowChartInstance.data.datasets[0].backgroundColor = flowGradient;
         flowChartInstance.update();
     } else {
         flowChartInstance = new Chart(ctxFlow, {
-            type: 'bar',
+            type: 'line',
             data: {
-                labels: ['Ingresos', 'Gastos', 'Balance'],
+                labels,
                 datasets: [{
-                    label: 'Flujo de Caja',
-                    data: [income, expenses, balance],
-                    backgroundColor: [incomeColor, expenseColor, 'rgba(255,255,255,0.2)'],
-                    borderWidth: 0,
-                    borderRadius: 4
+                    label: 'Flujo neto (USD)',
+                    data: values,
+                    borderColor: primaryColor,
+                    borderWidth: 2.2,
+                    backgroundColor: flowGradient,
+                    fill: true,
+                    tension: 0.42,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    pointBackgroundColor: primaryColor,
+                    pointBorderColor: '#0f0f13',
+                    pointBorderWidth: 1.5
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                onClick: (e, elements) => {
-                    if (elements.length > 0) {
-                        const index = elements[0].index;
-                        if (index === 0) openDetailsModal('income');
-                        if (index === 1) openDetailsModal('expense');
-                        if (index === 2) openDetailsModal('balance');
+                onClick: () => openDetailsModal('balance'),
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: '#15151b',
+                        borderColor: 'rgba(240, 50, 68, 0.45)',
+                        borderWidth: 1,
+                        titleColor: '#f5f5f7',
+                        bodyColor: '#f5f5f7',
+                        callbacks: {
+                            label: (ctx) => ` ${formatCurrency(ctx.parsed.y)}`
+                        }
                     }
                 },
-                plugins: { legend: { display: false } },
                 scales: {
-                    y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#888' } },
-                    x: { grid: { display: false }, ticks: { color: '#888' } }
+                    y: {
+                        grid: { color: 'rgba(255,255,255,0.04)' },
+                        border: { display: false },
+                        ticks: {
+                            color: '#6e7280',
+                            font: { family: 'Outfit', size: 11 }
+                        }
+                    },
+                    x: {
+                        grid: { display: false },
+                        border: { display: false },
+                        ticks: {
+                            color: '#6e7280',
+                            font: { family: 'Outfit', size: 11 }
+                        }
+                    }
                 }
             }
         });
     }
 
-    // Chart 2: Balance vs Debt
+    const safeBalance = balance > 0 ? balance : 0;
+    const doughnutData = (safeBalance === 0 && totalDebt === 0) ? [1, 0] : [safeBalance, totalDebt];
+
     if (debtChartInstance) {
-        debtChartInstance.data.datasets[0].data = [balance > 0 ? balance : 0, totalDebt];
+        debtChartInstance.data.datasets[0].data = doughnutData;
         debtChartInstance.update();
     } else {
         debtChartInstance = new Chart(ctxDebt, {
@@ -320,22 +442,24 @@ function updateCharts(income, expenses, balance, totalDebt) {
             data: {
                 labels: ['Balance', 'Deuda'],
                 datasets: [{
-                    data: [balance > 0 ? balance : 0, totalDebt],
-                    backgroundColor: ['rgba(255,255,255,0.1)', expenseColor],
-                    borderColor: '#0a0a0a',
-                    borderWidth: 5
+                    data: doughnutData,
+                    backgroundColor: ['rgba(255, 255, 255, 0.14)', primaryColor],
+                    borderColor: '#0f0f13',
+                    borderWidth: 3
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: {
-                        position: 'right',
-                        labels: { color: '#888', font: { family: 'Outfit', size: 12 } }
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: '#15151b',
+                        borderColor: 'rgba(255,255,255,0.12)',
+                        borderWidth: 1
                     }
                 },
-                cutout: '80%'
+                cutout: '82%'
             }
         });
     }
@@ -344,7 +468,7 @@ function updateCharts(income, expenses, balance, totalDebt) {
 function populateDebtSelect() {
     const select = document.getElementById('select-debt');
     select.innerHTML = '<option value="">-- Selecciona una deuda --</option>';
-    
+
     debts.forEach((d, index) => {
         const option = document.createElement('option');
         option.value = index;
@@ -356,10 +480,8 @@ function populateDebtSelect() {
 // Render Transactions
 function renderTransactions() {
     transactionList.innerHTML = '';
-    
+
     let filteredTransactions = transactions;
-    
-    // Combine filters
     if (filterDate || searchText) {
         filteredTransactions = transactions.filter(t => {
             const matchesDate = filterDate ? t.date === filterDate : true;
@@ -367,31 +489,30 @@ function renderTransactions() {
             return matchesDate && matchesText;
         });
     }
-    
+
     if (filteredTransactions.length === 0) {
-        const msg = (filterDate || searchText) ? 'No se encontraron movimientos con esos filtros.' : 'No hay movimientos registrados.';
+        const msg = (filterDate || searchText)
+            ? 'No se encontraron movimientos con esos filtros.'
+            : 'No hay movimientos registrados.';
         transactionList.innerHTML = `<div class="empty-state">${msg}</div>`;
         return;
     }
 
     filteredTransactions.slice().reverse().forEach((t) => {
-        // Find original index for deletion
         const originalIndex = transactions.indexOf(t);
-        
         const item = document.createElement('div');
-        item.className = 'item';
-        
+        item.className = 'item-row';
+
         item.innerHTML = `
-            <div class="item-info">
-                <h4>${t.desc}</h4>
-                <p>${new Date(t.date + 'T00:00:00').toLocaleDateString()}${getOriginalCurrencyBadge(t)}</p>
+            <div class="item-name">
+                <span class="item-name-text" title="${t.desc}">${t.desc}</span>
+                ${getOriginalCurrencyBadge(t)}
             </div>
-            <div style="display: flex; align-items: center; gap: 1rem;">
-                <span class="item-amount ${t.type === 'income' ? 'plus' : 'minus'}">
-                    ${t.type === 'income' ? '+' : '-'}${formatCurrency(t.amount)}
-                </span>
-                <button class="delete-btn" onclick="deleteTransaction(${originalIndex})">✕</button>
+            <div class="item-amount ${t.type === 'income' ? 'plus' : 'minus'}">
+                ${t.type === 'income' ? '+' : '-'}${formatCurrency(t.amount)}
             </div>
+            <div class="item-date">${new Date(t.date + 'T00:00:00').toLocaleDateString()}</div>
+            <button type="button" class="delete-btn trash-btn" onclick="deleteTransaction(${originalIndex})" title="Eliminar movimiento" aria-label="Eliminar movimiento">${TRASH_ICON_SVG}</button>
         `;
         transactionList.appendChild(item);
     });
@@ -400,33 +521,58 @@ function renderTransactions() {
 // Render Debts
 function renderDebts() {
     debtList.innerHTML = '';
-    
-    if (debts.length === 0) {
-        debtList.innerHTML = '<div class="empty-state">No tienes deudas pendientes.</div>';
+
+    const filteredDebts = debtSearchText
+        ? debts.filter(d => d.desc.toLowerCase().includes(debtSearchText.toLowerCase()))
+        : debts;
+
+    if (filteredDebts.length === 0) {
+        const msg = debtSearchText
+            ? 'No se encontraron deudas con ese filtro.'
+            : 'No tienes deudas pendientes.';
+        debtList.innerHTML = `<div class="empty-state">${msg}</div>`;
         return;
     }
 
-    debts.forEach((d, index) => {
+    filteredDebts.forEach((d) => {
+        const originalIndex = debts.indexOf(d);
         const item = document.createElement('div');
-        item.className = 'item';
-        
+        item.className = 'item-row debt-row';
+
         item.innerHTML = `
-            <div class="item-info">
-                <h4>${d.desc}</h4>
-                <p>Pendiente</p>
+            <div class="item-name">
+                <span class="item-name-text" title="${d.desc}">${d.desc}</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 1rem;">
-                <span class="item-amount pending">${formatCurrency(d.amount)}</span>
-                <button class="delete-btn" onclick="deleteDebt(${index})">✕</button>
+            <div class="debt-status-badge">
+                <span class="debt-status-dot">!</span>
+                <span>Pendiente</span>
             </div>
+            <div class="item-amount pending">${formatCurrency(d.amount)}</div>
+            <button type="button" class="delete-btn trash-btn" onclick="deleteDebt(${originalIndex})" title="Eliminar deuda" aria-label="Eliminar deuda">${TRASH_ICON_SVG}</button>
         `;
         debtList.appendChild(item);
     });
 }
 
+// Currency Preview & Type Toggles
 const amountInputEl = document.getElementById('amount');
 const currencySelectEl = document.getElementById('currency');
 const eurPreviewEl = document.getElementById('eur-preview');
+const typeHiddenEl = document.getElementById('type');
+const typeToggleBtns = document.querySelectorAll('.type-toggle-btn');
+
+function setTransactionType(nextType) {
+    typeHiddenEl.value = nextType;
+    typeToggleBtns.forEach(btn => {
+        const isActive = btn.dataset.type === nextType;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+    });
+}
+
+typeToggleBtns.forEach(btn => {
+    btn.addEventListener('click', () => setTransactionType(btn.dataset.type));
+});
 
 function updateEurPreview() {
     if (!eurPreviewEl || !currencySelectEl) return;
@@ -453,13 +599,23 @@ function updateEurPreview() {
 amountInputEl.addEventListener('input', updateEurPreview);
 currencySelectEl.addEventListener('change', updateEurPreview);
 
+// Range Toggle Handlers (Mes / Semana)
+document.querySelectorAll('.range-switch').forEach(btn => {
+    btn.addEventListener('click', () => {
+        chartRange = btn.dataset.range;
+        document.querySelectorAll('.range-switch').forEach(b => b.classList.toggle('active', b === btn));
+        updateCharts(lastDashboardTotals.balance, lastDashboardTotals.totalDebt);
+    });
+});
+
 // Add Transaction
 transactionForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    
+
     const localDate = getLocalDateString();
     const rawAmount = parseFloat(amountInputEl.value);
     const currency = currencySelectEl.value;
+    const selectedType = typeHiddenEl.value || 'income';
 
     let finalUsdAmount = rawAmount;
     if (currency === 'EUR') {
@@ -470,33 +626,34 @@ transactionForm.addEventListener('submit', (e) => {
         }
         finalUsdAmount = converted;
     }
-    
+
     const newTransaction = {
         desc: document.getElementById('desc').value,
         amount: finalUsdAmount,
-        type: document.getElementById('type').value,
+        type: selectedType,
         date: localDate,
         originalCurrency: currency,
         ...(currency === 'EUR' ? { originalAmount: rawAmount } : {})
     };
-    
+
     transactions.push(newTransaction);
     saveData();
     updateUI();
     transactionForm.reset();
+    setTransactionType('income');
     updateEurPreview();
 });
 
 // Add Debt
 debtForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    
+
     const newDebt = {
         id: Date.now(),
         desc: document.getElementById('debt-desc').value,
         amount: parseFloat(document.getElementById('debt-amount').value)
     };
-    
+
     debts.push(newDebt);
     saveData();
     updateUI();
@@ -504,50 +661,52 @@ debtForm.addEventListener('submit', (e) => {
 });
 
 // Add Payment (Abono)
-document.getElementById('payment-form').addEventListener('submit', (e) => {
+paymentForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    
+
     const debtIndex = document.getElementById('select-debt').value;
     const amountToPay = parseFloat(document.getElementById('payment-amount').value);
-    
-    if (debtIndex === "" || isNaN(amountToPay)) return;
-    
+
+    if (debtIndex === '' || isNaN(amountToPay)) return;
+
     const debt = debts[debtIndex];
     const localDate = getLocalDateString();
-    
-    // 1. Decrease debt
+
     debt.amount -= amountToPay;
-    
-    // 2. Add as expense transaction
-    const paymentTransaction = {
+
+    transactions.push({
         desc: `Abono a deuda: ${debt.desc}`,
         amount: amountToPay,
         type: 'expense',
         date: localDate
-    };
-    transactions.push(paymentTransaction);
-    
-    // 3. Cleanup if debt is paid off
+    });
+
     if (debt.amount <= 0) {
         debts.splice(debtIndex, 1);
     }
-    
+
     saveData();
     updateUI();
-    document.getElementById('payment-form').reset();
-    switchTab('transaction'); // Show the payment in the history
+    paymentForm.reset();
+    switchTab('transaction');
 });
 
-// Filter Handlers
+// Filter & Clear Handlers
 const dateFilterEl = document.getElementById('date-filter');
 const searchInputEl = document.getElementById('search-input');
+const debtSearchInputEl = document.getElementById('debt-search-input');
+const confirmModal = document.getElementById('confirm-modal');
+const confirmTitleEl = document.getElementById('confirm-title');
+const confirmMessageEl = document.getElementById('confirm-message');
+const confirmCancelBtn = document.getElementById('confirm-cancel');
+const confirmAcceptBtn = document.getElementById('confirm-accept');
 
 dateFilterEl.addEventListener('click', () => {
     if (typeof dateFilterEl.showPicker === 'function') {
         try {
             dateFilterEl.showPicker();
         } catch {
-            // Ignore browsers that block programmatic picker opening
+            // Ignore browsers that restrict showPicker()
         }
     }
 });
@@ -562,11 +721,12 @@ searchInputEl.addEventListener('input', (e) => {
     renderTransactions();
 });
 
-const confirmModal = document.getElementById('confirm-modal');
-const confirmCancelBtn = document.getElementById('confirm-cancel');
-const confirmAcceptBtn = document.getElementById('confirm-accept');
+debtSearchInputEl.addEventListener('input', (e) => {
+    debtSearchText = e.target.value;
+    renderDebts();
+});
 
-function resetFiltersAndRefresh() {
+function resetTransactionFilters() {
     filterDate = '';
     searchText = '';
     dateFilterEl.value = '';
@@ -574,29 +734,62 @@ function resetFiltersAndRefresh() {
     updateUI();
 }
 
-function openConfirmModal() {
+function resetDebtFilters() {
+    debtSearchText = '';
+    debtSearchInputEl.value = '';
+    updateUI();
+}
+
+function openConfirmModal(title, message, onConfirm) {
+    confirmTitleEl.innerText = title;
+    confirmMessageEl.innerText = message;
+    pendingConfirmAction = onConfirm;
     confirmModal.style.display = 'flex';
 }
 
 function closeConfirmModal() {
     confirmModal.style.display = 'none';
+    pendingConfirmAction = null;
 }
 
 document.getElementById('clear-filter').addEventListener('click', () => {
     if (transactions.length > 0) {
-        openConfirmModal();
+        openConfirmModal(
+            'Limpiar historial',
+            '¿Deseas eliminar todos los movimientos registrados? Esta acción no se puede deshacer.',
+            () => {
+                transactions = [];
+                saveData();
+                resetTransactionFilters();
+            }
+        );
         return;
     }
-    resetFiltersAndRefresh();
+    resetTransactionFilters();
+});
+
+document.getElementById('clear-debts').addEventListener('click', () => {
+    if (debts.length > 0) {
+        openConfirmModal(
+            'Limpiar deudas',
+            '¿Deseas eliminar todas las deudas pendientes? Esta acción no se puede deshacer.',
+            () => {
+                debts = [];
+                saveData();
+                resetDebtFilters();
+            }
+        );
+        return;
+    }
+    resetDebtFilters();
 });
 
 confirmCancelBtn.addEventListener('click', closeConfirmModal);
 
 confirmAcceptBtn.addEventListener('click', () => {
-    transactions = [];
-    saveData();
+    const action = pendingConfirmAction;
     closeConfirmModal();
-    resetFiltersAndRefresh();
+    if (typeof action === 'function') action();
 });
 
 // Delete Functions
@@ -618,27 +811,22 @@ function saveData() {
     localStorage.setItem('debts', JSON.stringify(debts));
 }
 
-// Modal Logic
+// Details Modal
 function openDetailsModal(type) {
     const modal = document.getElementById('details-modal');
     const title = document.getElementById('modal-title');
     const tbody = document.getElementById('modal-body');
-    
+
     if (type === 'income') title.innerText = 'Detalle de Ingresos';
     else if (type === 'expense') title.innerText = 'Detalle de Gastos';
     else title.innerText = 'Historial Completo (Balance)';
-    
-    let filteredTransactions;
-    if (type === 'balance') {
-        filteredTransactions = [...transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
-    } else {
-        filteredTransactions = transactions
-            .filter(t => t.type === type)
-            .sort((a, b) => new Date(b.date) - new Date(a.date));
-    }
-    
+
+    const filteredTransactions = type === 'balance'
+        ? [...transactions].sort((a, b) => new Date(b.date) - new Date(a.date))
+        : transactions.filter(t => t.type === type).sort((a, b) => new Date(b.date) - new Date(a.date));
+
     tbody.innerHTML = '';
-    
+
     if (filteredTransactions.length === 0) {
         tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 2rem;">No hay registros</td></tr>`;
     } else {
@@ -653,7 +841,7 @@ function openDetailsModal(type) {
 
             const colorVar = isIncome ? 'var(--income)' : 'var(--expense)';
             const sign = isIncome ? '+' : '-';
-            
+
             row.innerHTML = `
                 <td>${new Date(t.date + 'T00:00:00').toLocaleDateString()}</td>
                 <td>${t.desc}${getOriginalCurrencyBadge(t)}</td>
@@ -662,53 +850,41 @@ function openDetailsModal(type) {
             tbody.appendChild(row);
         });
 
-        // Add Totals Footer
         const footer = document.createElement('tr');
         footer.style.borderTop = '2px solid var(--border)';
         footer.style.background = 'rgba(255,255,255,0.02)';
-        
+
         if (type === 'income') {
             footer.innerHTML = `
-                <td colspan="2" style="text-align: right; padding: 1.5rem; color: var(--text-muted);">TOTAL INGRESOS:</td>
-                <td style="padding: 1.5rem; font-weight: 700; font-size: 1.1rem;">${formatCurrency(totalIncome)}</td>
+                <td colspan="2" style="text-align: right; padding: 1.25rem; color: var(--text-muted);">TOTAL INGRESOS:</td>
+                <td style="padding: 1.25rem; font-weight: 700;">${formatCurrency(totalIncome)}</td>
             `;
             tbody.appendChild(footer);
         } else if (type === 'expense') {
             footer.innerHTML = `
-                <td colspan="2" style="text-align: right; padding: 1.5rem; color: var(--text-muted);">TOTAL GASTOS:</td>
-                <td style="padding: 1.5rem; font-weight: 700; font-size: 1.1rem; color: var(--primary);">${formatCurrency(totalExpense)}</td>
+                <td colspan="2" style="text-align: right; padding: 1.25rem; color: var(--text-muted);">TOTAL GASTOS:</td>
+                <td style="padding: 1.25rem; font-weight: 700; color: var(--primary);">${formatCurrency(totalExpense)}</td>
             `;
             tbody.appendChild(footer);
         } else {
-            // Balance Modal - Show all three
-            const incomeRow = document.createElement('tr');
-            incomeRow.style.borderTop = '2px solid var(--border)';
-            incomeRow.innerHTML = `
-                <td colspan="2" style="text-align: right; padding: 1rem; color: var(--text-muted); font-size: 0.8rem;">TOTAL INGRESOS:</td>
-                <td style="padding: 1rem; font-weight: 600;">${formatCurrency(totalIncome)}</td>
-            `;
-            tbody.appendChild(incomeRow);
-
-            const expenseRow = document.createElement('tr');
-            expenseRow.innerHTML = `
-                <td colspan="2" style="text-align: right; padding: 0.5rem 1rem; color: var(--text-muted); font-size: 0.8rem;">TOTAL GASTOS:</td>
-                <td style="padding: 0.5rem 1rem; font-weight: 600; color: var(--primary);">${formatCurrency(totalExpense)}</td>
-            `;
-            tbody.appendChild(expenseRow);
-
-            const balanceRow = document.createElement('tr');
-            balanceRow.style.background = 'rgba(255,255,255,0.05)';
             const finalBalance = totalIncome - totalExpense;
-            balanceRow.innerHTML = `
-                <td colspan="2" style="text-align: right; padding: 1.5rem; font-weight: 600;">BALANCE NETO:</td>
-                <td style="padding: 1.5rem; font-weight: 700; font-size: 1.2rem; color: ${finalBalance >= 0 ? 'var(--income)' : 'var(--expense)'};">
-                    ${formatCurrency(finalBalance)}
-                </td>
-            `;
-            tbody.appendChild(balanceRow);
+            tbody.insertAdjacentHTML('beforeend', `
+                <tr style="border-top: 2px solid var(--border);">
+                    <td colspan="2" style="text-align: right; padding: 0.85rem 1rem; color: var(--text-muted); font-size: 0.8rem;">TOTAL INGRESOS:</td>
+                    <td style="padding: 0.85rem 1rem; font-weight: 600;">${formatCurrency(totalIncome)}</td>
+                </tr>
+                <tr>
+                    <td colspan="2" style="text-align: right; padding: 0.5rem 1rem; color: var(--text-muted); font-size: 0.8rem;">TOTAL GASTOS:</td>
+                    <td style="padding: 0.5rem 1rem; font-weight: 600; color: var(--primary);">${formatCurrency(totalExpense)}</td>
+                </tr>
+                <tr style="background: rgba(255,255,255,0.04);">
+                    <td colspan="2" style="text-align: right; padding: 1.15rem 1rem; font-weight: 600;">BALANCE NETO:</td>
+                    <td style="padding: 1.15rem 1rem; font-weight: 700; color: ${finalBalance >= 0 ? 'var(--income)' : 'var(--expense)'};">${formatCurrency(finalBalance)}</td>
+                </tr>
+            `);
         }
     }
-    
+
     modal.style.display = 'flex';
 }
 
@@ -716,6 +892,7 @@ function closeModal() {
     document.getElementById('details-modal').style.display = 'none';
 }
 
+// BCV Modal
 const bcvModal = document.getElementById('bcv-modal');
 const bcvForm = document.getElementById('bcv-form');
 const bcvManualInput = document.getElementById('bcv-manual-input');
@@ -750,7 +927,8 @@ bcvForm.addEventListener('submit', (e) => {
     bcvRateData = {
         usdRate,
         eurRate,
-        updatedAt: new Date().toISOString(),
+        updatedAt: getLocalDateString(),
+        lastCheckedDate: getLocalDateString(),
         isManual: true
     };
     localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
@@ -760,18 +938,12 @@ bcvForm.addEventListener('submit', (e) => {
     closeBcvModal();
 });
 
-// Close modals when clicking outside or pressing Escape
+// Global Modal Dismissal
 window.addEventListener('click', (event) => {
     const detailsModal = document.getElementById('details-modal');
-    if (event.target === detailsModal) {
-        closeModal();
-    }
-    if (event.target === confirmModal) {
-        closeConfirmModal();
-    }
-    if (event.target === bcvModal) {
-        closeBcvModal();
-    }
+    if (event.target === detailsModal) closeModal();
+    if (event.target === confirmModal) closeConfirmModal();
+    if (event.target === bcvModal) closeBcvModal();
 });
 
 window.addEventListener('keydown', (event) => {
