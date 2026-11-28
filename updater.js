@@ -132,4 +132,10 @@
     });
     document.addEventListener('input', maybeApply);
     document.addEventListener('change', maybeApply);
+
+    if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+        window.addEventListener('load', function () {
+            navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+    }
 })();

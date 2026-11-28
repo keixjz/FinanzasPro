@@ -14,6 +14,41 @@
     --font-family: 'Outfit', 'Inter', sans-serif;
 }
 
+html[data-theme="light"] {
+    --bg-color: #f5f6f8;
+    --surface: #ffffff;
+    --surface-elevated: #f0f1f4;
+    --surface-hover: #e8e9ee;
+    --text-main: #14151a;
+    --text-muted: #626672;
+    --border: rgba(0, 0, 0, 0.1);
+    --primary-soft: rgba(240, 50, 68, 0.1);
+}
+
+html[data-theme="light"] .card {
+    background: linear-gradient(180deg, #ffffff, #fafafa);
+}
+
+html[data-theme="light"] .modal-content {
+    background: rgba(255, 255, 255, 0.98) !important;
+    border-color: rgba(0, 0, 0, 0.12);
+}
+
+html[data-theme="light"] select option {
+    background-color: #ffffff;
+    color: var(--text-main);
+}
+
+html[data-theme="light"] .switch-track {
+    background: #e2e3e8;
+    border-color: rgba(0, 0, 0, 0.1);
+}
+
+html[data-theme="light"] .theme-toggle {
+    background: var(--surface-elevated);
+    color: var(--text-main);
+}
+
 * {
     margin: 0;
     padding: 0;
@@ -124,6 +159,27 @@ body {
 
 .bcv-action-btn.spinning {
     animation: spin 0.8s linear infinite;
+}
+
+.theme-toggle {
+    width: 38px;
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-elevated);
+    color: var(--text-main);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.theme-toggle:hover {
+    border-color: var(--primary);
+    color: var(--primary);
 }
 
 @keyframes spin {
@@ -659,7 +715,7 @@ input[type="date"] {
 
 .list-columns-head {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 28px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 52px;
     gap: 0.75rem;
     padding: 0.35rem 0 0.65rem;
     font-size: 0.73rem;
@@ -668,7 +724,7 @@ input[type="date"] {
 }
 
 .debt-columns-head {
-    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 28px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 52px;
 }
 
 .item-list {
@@ -678,7 +734,7 @@ input[type="date"] {
 
 .item-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 28px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 52px;
     gap: 0.75rem;
     align-items: center;
     padding: 0.85rem 0;
@@ -687,7 +743,7 @@ input[type="date"] {
 }
 
 .debt-row {
-    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 28px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 52px;
 }
 
 .item-row:last-child {
@@ -768,6 +824,21 @@ input[type="date"] {
 
 .trash-btn:hover {
     color: var(--primary);
+}
+
+.row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.edit-btn {
+    color: #5c6070;
+    padding: 0.25rem;
+}
+
+.edit-btn:hover {
+    color: var(--income);
 }
 
 .empty-state {
@@ -946,11 +1017,27 @@ tr:last-child td {
 
     .list-columns-head,
     .item-row {
-        grid-template-columns: minmax(0, 1.3fr) minmax(76px, 0.8fr) minmax(74px, 0.8fr) 24px;
+        grid-template-columns: minmax(0, 1.3fr) minmax(76px, 0.8fr) minmax(74px, 0.8fr) 44px;
         gap: 0.45rem;
     }
 
     .confirm-actions button {
         flex: 1;
+    }
+}
+
+:focus-visible {
+    outline: 2px solid var(--primary) !important;
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }

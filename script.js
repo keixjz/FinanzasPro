@@ -14,8 +14,15 @@ function roundBcvRate(value) {
     return Math.round((numeric + Number.EPSILON) * factor) / factor;
 }
 
-let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
-let debts = JSON.parse(localStorage.getItem('debts')) || [];
+let transactions = (JSON.parse(localStorage.getItem('transactions')) || []).map(t => ({
+    ...t,
+    amount: fromCents(toCents(t.amount)),
+    ...(t.originalAmount ? { originalAmount: fromCents(toCents(t.originalAmount)) } : {})
+}));
+let debts = (JSON.parse(localStorage.getItem('debts')) || []).map(d => ({
+    ...d,
+    amount: fromCents(toCents(d.amount))
+}));
 const rawBcvData = JSON.parse(localStorage.getItem('bcvRateData'));
 let bcvRateData = rawBcvData
     ? {
@@ -35,6 +42,12 @@ let debtSearchText = '';
 let chartRange = 'month'; // 'month' | 'week'
 let pendingConfirmAction = null;
 let flowChartInstance = null;
+let editingTransactionIndex = null;
+let editingDebtIndex = null;
+let undoToast = null;
+let undoTimer = null;
+let infoToast = null;
+let infoTimer = null;
 
 // DOM Elements
 const balanceEl = document.getElementById('balance');
@@ -54,6 +67,9 @@ const transactionForm = document.getElementById('transaction-form');
 const debtForm = document.getElementById('debt-form');
 const paymentForm = document.getElementById('payment-form');
 const formPanelTitle = document.getElementById('form-panel-title');
+const txSubmitBtn = document.getElementById('tx-submit');
+const debtSubmitBtn = document.getElementById('debt-submit');
+const txDateInput = document.getElementById('tx-date');
 
 const TRASH_ICON_SVG = `
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -64,10 +80,25 @@ const TRASH_ICON_SVG = `
     <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
 </svg>`;
 
+const EDIT_ICON_SVG = `
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 20h9"></path>
+    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+</svg>`;
+
 // Tab Switching Logic
 function switchTab(tab) {
     const tabs = document.querySelectorAll('.tab');
     tabs.forEach(t => t.classList.remove('active'));
+
+    if (tab !== 'transaction') {
+        editingTransactionIndex = null;
+        txSubmitBtn.textContent = 'Agregar Registro';
+    }
+    if (tab !== 'debt') {
+        editingDebtIndex = null;
+        debtSubmitBtn.textContent = 'Registrar Deuda';
+    }
 
     transactionForm.style.display = 'none';
     debtForm.style.display = 'none';
@@ -89,17 +120,29 @@ function switchTab(tab) {
 }
 
 // Formatting Helpers
+function toCents(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return 0;
+    return Math.sign(numeric) * Math.round(Math.abs(numeric) * 100);
+}
+
+function fromCents(cents) {
+    const numeric = Number(cents);
+    if (!Number.isFinite(numeric)) return 0;
+    return Math.sign(numeric) * Math.round(Math.abs(numeric)) / 100;
+}
+
 function formatCurrency(num) {
     return new Intl.NumberFormat('en-US', {
         style: 'currency',
         currency: 'USD',
         minimumFractionDigits: 2
-    }).format(num);
+    }).format(fromCents(toCents(num)));
 }
 
 function formatVES(amountUsd) {
     if (!bcvRateData || !bcvRateData.usdRate) return 'Bs. --';
-    const amountVes = amountUsd * bcvRateData.usdRate;
+    const amountVes = fromCents(toCents(amountUsd * bcvRateData.usdRate));
     const absRounded = Math.abs(amountVes) < 0.005 ? 0 : Math.abs(amountVes);
     const formatted = new Intl.NumberFormat('es-VE', {
         minimumFractionDigits: 2,
@@ -307,10 +350,10 @@ function buildSparklineSVG(values, strokeColor) {
 function renderSparklines() {
     const recent = transactions.slice(-8);
     const balanceSeries = [];
-    let running = 0;
+    let runningCents = 0;
     recent.forEach(t => {
-        running += t.type === 'income' ? t.amount : -t.amount;
-        balanceSeries.push(running);
+        runningCents += t.type === 'income' ? toCents(t.amount) : -toCents(t.amount);
+        balanceSeries.push(fromCents(runningCents));
     });
 
     const incomeSeries = recent.filter(t => t.type === 'income').map(t => t.amount);
@@ -339,19 +382,19 @@ function buildFlowChartSeries() {
         .map((t, idx) => ({ ...t, _idx: idx }))
         .sort((a, b) => (a.date || '').localeCompare(b.date || '') || a._idx - b._idx);
 
-    let startingBalance = 0;
+    let startingBalanceCents = 0;
     const inWindow = [];
 
     ordered.forEach(t => {
-        const delta = t.type === 'income' ? t.amount : -t.amount;
+        const deltaCents = t.type === 'income' ? toCents(t.amount) : -toCents(t.amount);
         if ((t.date || '') < cutoffStr) {
-            startingBalance += delta;
+            startingBalanceCents += deltaCents;
         } else {
             inWindow.push(t);
         }
     });
 
-    startingBalance = Math.round(startingBalance * 100) / 100;
+    const startingBalance = fromCents(startingBalanceCents);
 
     if (inWindow.length === 0 && startingBalance === 0) {
         if (chartRange === 'week') {
@@ -395,13 +438,13 @@ function buildFlowChartSeries() {
     const pointColors = [startingBalance > 0 ? incomeColor : (startingBalance < 0 ? expenseColor : '#7e8290')];
     const meta = [null];
 
-    let running = startingBalance;
+    let runningCents = startingBalanceCents;
     inWindow.forEach(t => {
-        running = Math.round((running + (t.type === 'income' ? t.amount : -t.amount)) * 100) / 100;
+        runningCents += t.type === 'income' ? toCents(t.amount) : -toCents(t.amount);
         const shortDesc = (t.desc || '').trim();
         const label = shortDesc.length > 12 ? `${shortDesc.slice(0, 11)}…` : (shortDesc || t.date);
         labels.push(label);
-        values.push(running);
+        values.push(fromCents(runningCents));
         pointColors.push(t.type === 'income' ? incomeColor : expenseColor);
         meta.push(t);
     });
@@ -411,16 +454,20 @@ function buildFlowChartSeries() {
 
 // Update Dashboard
 function updateUI() {
-    const income = transactions
+    const incomeCents = transactions
         .filter(t => t.type === 'income')
-        .reduce((acc, t) => acc + t.amount, 0);
+        .reduce((acc, t) => acc + toCents(t.amount), 0);
 
-    const expenses = transactions
+    const expensesCents = transactions
         .filter(t => t.type === 'expense')
-        .reduce((acc, t) => acc + t.amount, 0);
+        .reduce((acc, t) => acc + toCents(t.amount), 0);
 
-    const balance = income - expenses;
-    const totalDebt = debts.reduce((acc, d) => acc + d.amount, 0);
+    const debtCents = debts.reduce((acc, d) => acc + toCents(d.amount), 0);
+
+    const income = fromCents(incomeCents);
+    const expenses = fromCents(expensesCents);
+    const balance = fromCents(incomeCents - expensesCents);
+    const totalDebt = fromCents(debtCents);
 
     lastDashboardTotals = { balance, income, expenses, totalDebt };
     balanceEl.innerText = formatCurrency(balance);
@@ -558,6 +605,153 @@ function populateDebtSelect() {
     });
 }
 
+// Undo Toast
+function dismissUndoToast() {
+    if (undoTimer) {
+        clearTimeout(undoTimer);
+        undoTimer = null;
+    }
+    if (undoToast && undoToast.parentNode) undoToast.parentNode.removeChild(undoToast);
+    undoToast = null;
+}
+
+function showUndoToast(message, onUndo) {
+    dismissUndoToast();
+
+    undoToast = document.createElement('div');
+    undoToast.setAttribute('role', 'status');
+    undoToast.style.cssText = [
+        'position:fixed',
+        'left:16px',
+        'bottom:16px',
+        'z-index:2000',
+        'display:flex',
+        'align-items:center',
+        'gap:12px',
+        'max-width:min(340px, calc(100vw - 32px))',
+        'padding:10px 14px',
+        'border-radius:10px',
+        'background:rgba(15,15,19,0.96)',
+        'border:1px solid rgba(255,255,255,0.14)',
+        'color:#f5f5f7',
+        'font:500 0.82rem/1.4 Outfit, sans-serif',
+        'box-shadow:0 10px 30px rgba(0,0,0,0.5)'
+    ].join(';');
+
+    const text = document.createElement('span');
+    text.textContent = message;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Deshacer';
+    button.style.cssText = [
+        'border:none',
+        'border-radius:6px',
+        'padding:5px 10px',
+        'background:rgba(255,255,255,0.1)',
+        'color:#f5f5f7',
+        'cursor:pointer',
+        'font:600 0.78rem Outfit, sans-serif',
+        'white-space:nowrap'
+    ].join(';');
+    button.addEventListener('click', () => {
+        const action = onUndo;
+        dismissUndoToast();
+        if (typeof action === 'function') action();
+    });
+
+    undoToast.appendChild(text);
+    undoToast.appendChild(button);
+    document.body.appendChild(undoToast);
+    undoTimer = setTimeout(dismissUndoToast, 7000);
+}
+
+function dismissInfoToast() {
+    if (infoTimer) {
+        clearTimeout(infoTimer);
+        infoTimer = null;
+    }
+    if (infoToast && infoToast.parentNode) infoToast.parentNode.removeChild(infoToast);
+    infoToast = null;
+}
+
+function showInfoToast(message) {
+    dismissInfoToast();
+    dismissUndoToast();
+
+    infoToast = document.createElement('div');
+    infoToast.setAttribute('role', 'status');
+    infoToast.style.cssText = [
+        'position:fixed',
+        'left:16px',
+        'bottom:16px',
+        'z-index:2000',
+        'max-width:min(340px, calc(100vw - 32px))',
+        'padding:10px 14px',
+        'border-radius:10px',
+        'background:rgba(15,15,19,0.96)',
+        'border:1px solid rgba(255,255,255,0.14)',
+        'color:#f5f5f7',
+        'font:500 0.82rem/1.4 Outfit, sans-serif',
+        'box-shadow:0 10px 30px rgba(0,0,0,0.5)'
+    ].join(';');
+    infoToast.textContent = message;
+    document.body.appendChild(infoToast);
+    infoTimer = setTimeout(dismissInfoToast, 5000);
+}
+
+// Form edit helpers
+function resetTransactionForm() {
+    transactionForm.reset();
+    editingTransactionIndex = null;
+    txSubmitBtn.textContent = 'Agregar Registro';
+    formPanelTitle.innerText = 'Nuevo Registro';
+    txDateInput.value = getLocalDateString();
+    setTransactionType('income');
+    updateEurPreview();
+}
+
+function resetDebtForm() {
+    debtForm.reset();
+    editingDebtIndex = null;
+    debtSubmitBtn.textContent = 'Registrar Deuda';
+    formPanelTitle.innerText = 'Nueva Deuda';
+}
+
+function startEditTransaction(index) {
+    const t = transactions[index];
+    if (!t) return;
+
+    const isEur = t.originalCurrency === 'EUR' && t.originalAmount;
+
+    editingTransactionIndex = index;
+    document.getElementById('desc').value = t.desc || '';
+    amountInputEl.value = isEur ? t.originalAmount : t.amount;
+    currencySelectEl.value = isEur ? 'EUR' : 'USD';
+    txDateInput.value = t.date || getLocalDateString();
+    setTransactionType(t.type === 'expense' ? 'expense' : 'income');
+
+    switchTab('transaction');
+    formPanelTitle.innerText = 'Editar Movimiento';
+    txSubmitBtn.textContent = 'Guardar Cambios';
+    updateEurPreview();
+    transactionForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function startEditDebt(index) {
+    const d = debts[index];
+    if (!d) return;
+
+    editingDebtIndex = index;
+    document.getElementById('debt-desc').value = d.desc || '';
+    document.getElementById('debt-amount').value = d.amount;
+
+    switchTab('debt');
+    formPanelTitle.innerText = 'Editar Deuda';
+    debtSubmitBtn.textContent = 'Guardar Cambios';
+    debtForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 // Render Transactions
 function renderTransactions() {
     transactionList.innerHTML = '';
@@ -593,7 +787,10 @@ function renderTransactions() {
                 ${t.type === 'income' ? '+' : '-'}${formatCurrency(t.amount)}
             </div>
             <div class="item-date">${new Date(t.date + 'T00:00:00').toLocaleDateString()}</div>
-            <button type="button" class="delete-btn trash-btn" onclick="deleteTransaction(${originalIndex})" title="Eliminar movimiento" aria-label="Eliminar movimiento">${TRASH_ICON_SVG}</button>
+            <div class="row-actions">
+                <button type="button" class="delete-btn edit-btn" onclick="startEditTransaction(${originalIndex})" title="Editar movimiento" aria-label="Editar movimiento">${EDIT_ICON_SVG}</button>
+                <button type="button" class="delete-btn trash-btn" onclick="deleteTransaction(${originalIndex})" title="Eliminar movimiento" aria-label="Eliminar movimiento">${TRASH_ICON_SVG}</button>
+            </div>
         `;
         transactionList.appendChild(item);
     });
@@ -629,7 +826,10 @@ function renderDebts() {
                 <span>Pendiente</span>
             </div>
             <div class="item-amount pending">${formatCurrency(d.amount)}</div>
-            <button type="button" class="delete-btn trash-btn" onclick="deleteDebt(${originalIndex})" title="Eliminar deuda" aria-label="Eliminar deuda">${TRASH_ICON_SVG}</button>
+            <div class="row-actions">
+                <button type="button" class="delete-btn edit-btn" onclick="startEditDebt(${originalIndex})" title="Editar deuda" aria-label="Editar deuda">${EDIT_ICON_SVG}</button>
+                <button type="button" class="delete-btn trash-btn" onclick="deleteDebt(${originalIndex})" title="Eliminar deuda" aria-label="Eliminar deuda">${TRASH_ICON_SVG}</button>
+            </div>
         `;
         debtList.appendChild(item);
     });
@@ -693,7 +893,7 @@ document.querySelectorAll('.range-switch').forEach(btn => {
 transactionForm.addEventListener('submit', (e) => {
     e.preventDefault();
 
-    const localDate = getLocalDateString();
+    const localDate = txDateInput.value || getLocalDateString();
     const rawAmount = parseFloat(amountInputEl.value);
     const currency = currencySelectEl.value;
     const selectedType = typeHiddenEl.value || 'income';
@@ -708,7 +908,9 @@ transactionForm.addEventListener('submit', (e) => {
         finalUsdAmount = converted;
     }
 
-    const newTransaction = {
+    finalUsdAmount = fromCents(toCents(finalUsdAmount));
+
+    const nextTransaction = {
         desc: document.getElementById('desc').value,
         amount: finalUsdAmount,
         type: selectedType,
@@ -717,28 +919,36 @@ transactionForm.addEventListener('submit', (e) => {
         ...(currency === 'EUR' ? { originalAmount: rawAmount } : {})
     };
 
-    transactions.push(newTransaction);
+    if (editingTransactionIndex !== null && transactions[editingTransactionIndex]) {
+        transactions[editingTransactionIndex] = nextTransaction;
+    } else {
+        transactions.push(nextTransaction);
+    }
+
     saveData();
     updateUI();
-    transactionForm.reset();
-    setTransactionType('income');
-    updateEurPreview();
+    resetTransactionForm();
+    formPanelTitle.innerText = 'Nuevo Registro';
 });
 
 // Add Debt
 debtForm.addEventListener('submit', (e) => {
     e.preventDefault();
 
-    const newDebt = {
-        id: Date.now(),
-        desc: document.getElementById('debt-desc').value,
-        amount: parseFloat(document.getElementById('debt-amount').value)
-    };
+    const desc = document.getElementById('debt-desc').value;
+    const amount = fromCents(toCents(parseFloat(document.getElementById('debt-amount').value)));
+    if (amount <= 0) return;
 
-    debts.push(newDebt);
+    if (editingDebtIndex !== null && debts[editingDebtIndex]) {
+        debts[editingDebtIndex] = { ...debts[editingDebtIndex], desc, amount };
+    } else {
+        debts.push({ id: Date.now(), desc, amount });
+    }
+
     saveData();
     updateUI();
-    debtForm.reset();
+    resetDebtForm();
+    formPanelTitle.innerText = 'Nueva Deuda';
 });
 
 // Add Payment (Abono)
@@ -746,25 +956,34 @@ paymentForm.addEventListener('submit', (e) => {
     e.preventDefault();
 
     const debtIndex = document.getElementById('select-debt').value;
-    const amountToPay = parseFloat(document.getElementById('payment-amount').value);
-
-    if (debtIndex === '' || isNaN(amountToPay)) return;
-
     const debt = debts[debtIndex];
-    const localDate = getLocalDateString();
+    if (debtIndex === '' || !debt) return;
 
-    debt.amount -= amountToPay;
+    let paymentCents = toCents(parseFloat(document.getElementById('payment-amount').value));
+    const debtCents = toCents(debt.amount);
+    if (paymentCents <= 0) return;
+
+    if (paymentCents > debtCents) {
+        paymentCents = debtCents;
+        showInfoToast(`El abono se ajustó al saldo pendiente: ${formatCurrency(fromCents(paymentCents))}`);
+    }
+
+    debt.amount = fromCents(debtCents - paymentCents);
+    const amountToPay = fromCents(paymentCents);
 
     transactions.push({
         desc: `Abono a deuda: ${debt.desc}`,
         amount: amountToPay,
         type: 'expense',
-        date: localDate
+        date: getLocalDateString()
     });
 
     if (debt.amount <= 0) {
         debts.splice(debtIndex, 1);
     }
+
+    if (editingDebtIndex === Number(debtIndex)) resetDebtForm();
+    else if (editingDebtIndex > Number(debtIndex)) editingDebtIndex--;
 
     saveData();
     updateUI();
@@ -826,6 +1045,7 @@ function openConfirmModal(title, message, onConfirm) {
     confirmMessageEl.innerText = message;
     pendingConfirmAction = onConfirm;
     confirmModal.style.display = 'flex';
+    focusModal(confirmModal);
 }
 
 function closeConfirmModal() {
@@ -875,21 +1095,50 @@ confirmAcceptBtn.addEventListener('click', () => {
 
 // Delete Functions
 function deleteTransaction(index) {
+    const removed = transactions[index];
+    if (!removed) return;
+
+    if (editingTransactionIndex === index) resetTransactionForm();
+    else if (editingTransactionIndex > index) editingTransactionIndex--;
+
     transactions.splice(index, 1);
     saveData();
     updateUI();
+    showUndoToast('Movimiento eliminado', () => {
+        transactions.splice(index, 0, removed);
+        saveData();
+        updateUI();
+    });
 }
 
 function deleteDebt(index) {
+    const removed = debts[index];
+    if (!removed) return;
+
+    if (editingDebtIndex === index) resetDebtForm();
+    else if (editingDebtIndex > index) editingDebtIndex--;
+
     debts.splice(index, 1);
     saveData();
     updateUI();
+    showUndoToast('Deuda eliminada', () => {
+        debts.splice(index, 0, removed);
+        saveData();
+        updateUI();
+    });
 }
 
 // Persistence
 function saveData() {
     localStorage.setItem('transactions', JSON.stringify(transactions));
     localStorage.setItem('debts', JSON.stringify(debts));
+}
+
+// Accessibility helpers
+function focusModal(modal) {
+    if (!modal) return;
+    const target = modal.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    if (target) setTimeout(() => target.focus(), 0);
 }
 
 // Details Modal
@@ -911,14 +1160,14 @@ function openDetailsModal(type) {
     if (filteredTransactions.length === 0) {
         tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 2rem;">No hay registros</td></tr>`;
     } else {
-        let totalIncome = 0;
-        let totalExpense = 0;
+        let totalIncomeCents = 0;
+        let totalExpenseCents = 0;
 
         filteredTransactions.forEach(t => {
             const row = document.createElement('tr');
             const isIncome = t.type === 'income';
-            if (isIncome) totalIncome += t.amount;
-            else totalExpense += t.amount;
+            if (isIncome) totalIncomeCents += toCents(t.amount);
+            else totalExpenseCents += toCents(t.amount);
 
             const colorVar = isIncome ? 'var(--income)' : 'var(--expense)';
             const sign = isIncome ? '+' : '-';
@@ -930,6 +1179,9 @@ function openDetailsModal(type) {
             `;
             tbody.appendChild(row);
         });
+
+        const totalIncome = fromCents(totalIncomeCents);
+        const totalExpense = fromCents(totalExpenseCents);
 
         const footer = document.createElement('tr');
         footer.style.borderTop = '2px solid var(--border)';
@@ -948,7 +1200,7 @@ function openDetailsModal(type) {
             `;
             tbody.appendChild(footer);
         } else {
-            const finalBalance = totalIncome - totalExpense;
+            const finalBalance = fromCents(totalIncomeCents - totalExpenseCents);
             tbody.insertAdjacentHTML('beforeend', `
                 <tr style="border-top: 2px solid var(--border);">
                     <td colspan="2" style="text-align: right; padding: 0.85rem 1rem; color: var(--text-muted); font-size: 0.8rem;">TOTAL INGRESOS:</td>
@@ -967,6 +1219,7 @@ function openDetailsModal(type) {
     }
 
     modal.style.display = 'flex';
+    focusModal(modal);
 }
 
 function closeModal() {
@@ -985,6 +1238,7 @@ function openBcvModal() {
     bcvManualInput.value = bcvRateData?.usdRate ? bcvRateData.usdRate : '';
     bcvManualEurInput.value = bcvRateData?.eurRate ? bcvRateData.eurRate : '';
     bcvModal.style.display = 'flex';
+    focusModal(bcvModal);
 }
 
 function closeBcvModal() {
@@ -1033,6 +1287,29 @@ window.addEventListener('keydown', (event) => {
         closeModal();
         closeConfirmModal();
         closeBcvModal();
+        return;
+    }
+
+    if (event.key !== 'Tab') return;
+
+    const openModal = Array.from(document.querySelectorAll('.modal-overlay'))
+        .find(el => getComputedStyle(el).display !== 'none');
+    if (!openModal) return;
+
+    const focusable = Array.from(openModal.querySelectorAll(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    )).filter(el => !el.disabled);
+    if (focusable.length === 0) return;
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
     }
 });
 
@@ -1054,7 +1331,38 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('focus', checkAndRefreshBcvRates);
 setInterval(checkAndRefreshBcvRates, BCV_REFRESH_INTERVAL_MS);
 
+// Theme
+function applyTheme(theme) {
+    const next = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try {
+        localStorage.setItem('theme', next);
+    } catch (error) {
+        // Almacenamiento no disponible: el tema sigue aplicando en esta sesión.
+    }
+
+    const button = document.getElementById('theme-toggle');
+    if (button) {
+        const label = next === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+        button.textContent = next === 'dark' ? '☀' : '☾';
+        button.title = label;
+        button.setAttribute('aria-label', label);
+    }
+
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', next === 'light' ? '#f5f6f8' : '#060608');
+}
+
+const themeToggleBtn = document.getElementById('theme-toggle');
+if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', () => {
+        applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    });
+}
+applyTheme(document.documentElement.dataset.theme || 'dark');
+
 // Initial Load
+txDateInput.value = getLocalDateString();
 updateBcvBadge();
 updateUI();
 fetchBcvRate();
