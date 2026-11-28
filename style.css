@@ -1074,6 +1074,16 @@ input[type="date"] {
     font-weight: 500;
 }
 
+.tx-rate {
+    flex-basis: 100%;
+    display: block;
+    margin-top: 0.05rem;
+    font-size: 0.68rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    opacity: 0.85;
+}
+
 .item-date {
     font-size: 0.8rem;
     color: var(--text-muted);

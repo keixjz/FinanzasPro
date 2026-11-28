@@ -299,6 +299,31 @@ function getOriginalCurrencyBadge(t) {
     return '';
 }
 
+function getTransactionRate(t) {
+    if (t?.usedUsdRate) {
+        return { usdRate: t.usedUsdRate, eurRate: t.usedEurRate || null };
+    }
+    return getRateForDate(t?.date);
+}
+
+function getTransactionRateText(t) {
+    const rate = getTransactionRate(t);
+    if (!rate?.usdRate) return '';
+
+    const wasConverted = t.originalCurrency === 'EUR' || t.originalCurrency === 'VES';
+    const label = wasConverted ? 'Tasa usada' : 'Tasa del día';
+    if (t.originalCurrency === 'EUR') {
+        const eurText = rate.eurRate ? `€ ${formatRateCompact(rate.eurRate)} · ` : '';
+        return `${label}: ${eurText}$ ${formatRateCompact(rate.usdRate)} Bs.`;
+    }
+    return `${label}: $ ${formatRateCompact(rate.usdRate)} Bs./$`;
+}
+
+function getTransactionRateBadge(t) {
+    const text = getTransactionRateText(t);
+    return text ? `<small class="tx-rate">${text}</small>` : '';
+}
+
 function formatRateCompact(rate) {
     return new Intl.NumberFormat('es-VE', {
         minimumFractionDigits: BCV_RATE_DECIMALS,
@@ -930,6 +955,7 @@ function renderTransactions() {
             <div class="item-name">
                 <span class="item-name-text" title="${t.desc}">${t.desc}</span>
                 ${getOriginalCurrencyBadge(t)}
+                ${getTransactionRateBadge(t)}
             </div>
             <div class="item-amount ${t.type === 'income' ? 'plus' : 'minus'}">
                 ${t.type === 'income' ? '+' : '-'}${formatCurrency(t.amount)}
@@ -1165,13 +1191,15 @@ transactionForm.addEventListener('submit', (e) => {
 
     finalUsdAmount = fromCents(toCents(finalUsdAmount));
 
+    const usedRate = getRateForDate(localDate);
     const nextTransaction = {
         desc: document.getElementById('desc').value,
         amount: finalUsdAmount,
         type: selectedType,
         date: localDate,
         originalCurrency: currency,
-        ...(currency === 'EUR' || currency === 'VES' ? { originalAmount: rawAmount } : {})
+        ...(currency === 'EUR' || currency === 'VES' ? { originalAmount: rawAmount } : {}),
+        ...(usedRate ? { usedUsdRate: usedRate.usdRate, usedEurRate: usedRate.eurRate || null } : {})
     };
 
     if (editingTransactionIndex !== null && transactions[editingTransactionIndex]) {
@@ -1269,14 +1297,17 @@ paymentForm.addEventListener('submit', (e) => {
 
     debt.amount = fromCents(debtCents - paymentCents);
     const amountToPay = paymentUsd;
+    const paymentDate = getLocalDateString();
+    const paymentRate = getRateForDate(paymentDate);
 
     transactions.push({
         desc: `Abono a deuda: ${debt.desc}`,
         amount: amountToPay,
         type: 'expense',
-        date: getLocalDateString(),
+        date: paymentDate,
         originalCurrency: paymentCurrency,
-        ...(paymentCurrency === 'VES' || paymentCurrency === 'EUR' ? { originalAmount: fromCents(toCents(rawPayment)) } : {})
+        ...(paymentCurrency === 'VES' || paymentCurrency === 'EUR' ? { originalAmount: fromCents(toCents(rawPayment)) } : {}),
+        ...(paymentRate ? { usedUsdRate: paymentRate.usdRate, usedEurRate: paymentRate.eurRate || null } : {})
     });
 
     if (debt.amount <= 0) {
@@ -2102,7 +2133,7 @@ function openDetailsModal(type) {
 
             row.innerHTML = `
                 <td>${new Date(t.date + 'T00:00:00').toLocaleDateString()}</td>
-                <td>${t.desc}${getOriginalCurrencyBadge(t)}</td>
+                <td>${t.desc}${getOriginalCurrencyBadge(t)}${getTransactionRateBadge(t)}</td>
                 <td style="font-weight: 600; color: ${colorVar}">${sign}${formatCurrency(t.amount)}</td>
             `;
             tbody.appendChild(row);
