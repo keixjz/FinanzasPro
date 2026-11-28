@@ -2440,8 +2440,10 @@ function scheduleSplashHide() {
     const remaining = Math.max(0, 800 - (Date.now() - splashStartedAt));
     setTimeout(() => {
         splashScreen.classList.add('is-hidden');
-        document.body.classList.add('app-ready');
-        setTimeout(() => { splashScreen.style.display = 'none'; }, 450);
+        setTimeout(() => {
+            splashScreen.style.display = 'none';
+            document.body.classList.add('app-ready');
+        }, 450);
     }, remaining);
 }
 
