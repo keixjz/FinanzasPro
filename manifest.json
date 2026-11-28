@@ -1,13 +1,17 @@
 {
   "name": "KontaKei",
   "short_name": "KontaKei",
+  "id": "./",
   "description": "Control de ingresos, egresos y deudas en Bs., USD y EUR",
   "lang": "es",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone"],
+  "orientation": "portrait",
   "background_color": "#060608",
-  "theme_color": "#f03244",
+  "theme_color": "#060608",
+  "categories": ["finance", "productivity"],
   "icons": [
     {
       "src": "icon-192.png",
@@ -20,6 +24,18 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

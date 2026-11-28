@@ -1,6 +1,6 @@
 // Service worker: red primero, caché como respaldo offline.
 // version.json y las APIs de tasas nunca se cachean: siempre deben reflejar el estado real.
-const CACHE_NAME = 'kontakei-shell-v12';
+const CACHE_NAME = 'kontakei-shell-v13';
 
 const APP_SHELL = [
     './',
@@ -12,7 +12,9 @@ const APP_SHELL = [
     './favicon.ico',
     './favicon.svg',
     './icon-192.png',
-    './icon-512.png'
+    './icon-512.png',
+    './icon-maskable-192.png',
+    './icon-maskable-512.png'
 ];
 
 // Recursos externos que también deben estar disponibles sin conexión.
