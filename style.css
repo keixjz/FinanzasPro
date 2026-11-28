@@ -448,6 +448,39 @@ body {
     color: var(--text-main);
 }
 
+.form-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.cancel-edit-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 8px;
+    padding: 0.35rem 0.6rem;
+    font: 600 0.7rem 'Outfit', sans-serif;
+    cursor: pointer;
+    transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.cancel-edit-btn:hover {
+    color: var(--primary);
+    border-color: var(--primary);
+}
+
+@keyframes editFlash {
+    0% { box-shadow: 0 0 0 0 rgba(240, 50, 68, 0); }
+    25% { box-shadow: 0 0 0 3px rgba(240, 50, 68, 0.55); }
+    100% { box-shadow: 0 0 0 0 rgba(240, 50, 68, 0); }
+}
+
+.form-card.editing-flash {
+    animation: editFlash 1.8s ease;
+}
+
 .tabs {
     display: inline-flex;
     gap: 0.25rem;
@@ -658,6 +691,31 @@ input[type="date"] {
     cursor: pointer;
 }
 
+#tx-date {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 0.85rem;
+    padding: 0.62rem 0.6rem;
+}
+
+#tx-date::-webkit-datetime-edit,
+#tx-date::-webkit-datetime-edit-fields-wrapper,
+#tx-date::-webkit-datetime-edit-text,
+#tx-date::-webkit-datetime-edit-month-field,
+#tx-date::-webkit-datetime-edit-day-field,
+#tx-date::-webkit-datetime-edit-year-field {
+    min-width: 0;
+    padding: 0;
+}
+
+#tx-date::-webkit-calendar-picker-indicator {
+    margin-left: auto;
+    flex-shrink: 0;
+    opacity: 0.75;
+}
+
 #date-filter::-webkit-calendar-picker-indicator {
     position: absolute;
     right: 0;
@@ -715,7 +773,7 @@ input[type="date"] {
 
 .list-columns-head {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 52px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 110px;
     gap: 0.75rem;
     padding: 0.35rem 0 0.65rem;
     font-size: 0.73rem;
@@ -724,7 +782,7 @@ input[type="date"] {
 }
 
 .debt-columns-head {
-    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 52px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 110px;
 }
 
 .item-list {
@@ -734,7 +792,7 @@ input[type="date"] {
 
 .item-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 52px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(90px, 0.85fr) minmax(85px, 0.85fr) 110px;
     gap: 0.75rem;
     align-items: center;
     padding: 0.85rem 0;
@@ -743,7 +801,7 @@ input[type="date"] {
 }
 
 .debt-row {
-    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 52px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 0.75fr) minmax(85px, 0.85fr) 110px;
 }
 
 .item-row:last-child {
@@ -829,12 +887,24 @@ input[type="date"] {
 .row-actions {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
+    justify-content: flex-end;
+    gap: 0.15rem;
+}
+
+.row-action-btn {
+    min-width: 32px;
+    min-height: 32px;
+    gap: 0.3rem;
+    padding: 0.3rem 0.4rem;
+}
+
+.action-label {
+    font-size: 0.68rem;
+    letter-spacing: 0.3px;
 }
 
 .edit-btn {
     color: #5c6070;
-    padding: 0.25rem;
 }
 
 .edit-btn:hover {
@@ -1017,8 +1087,21 @@ tr:last-child td {
 
     .list-columns-head,
     .item-row {
-        grid-template-columns: minmax(0, 1.3fr) minmax(76px, 0.8fr) minmax(74px, 0.8fr) 44px;
+        grid-template-columns: minmax(0, 1.3fr) minmax(76px, 0.8fr) minmax(74px, 0.8fr) 68px;
         gap: 0.45rem;
+    }
+
+    .action-label {
+        display: none;
+    }
+
+    #tx-date {
+        font-size: 0.8rem;
+        padding: 0.6rem 0.45rem;
+    }
+
+    .form-card {
+        padding: 1.15rem 1.05rem;
     }
 
     .confirm-actions button {

@@ -46,8 +46,6 @@ let editingTransactionIndex = null;
 let editingDebtIndex = null;
 let undoToast = null;
 let undoTimer = null;
-let infoToast = null;
-let infoTimer = null;
 
 // DOM Elements
 const balanceEl = document.getElementById('balance');
@@ -117,6 +115,8 @@ function switchTab(tab) {
         paymentForm.style.display = 'block';
         formPanelTitle.innerText = 'Abonar Deuda';
     }
+
+    syncEditControls();
 }
 
 // Formatting Helpers
@@ -666,41 +666,28 @@ function showUndoToast(message, onUndo) {
     undoTimer = setTimeout(dismissUndoToast, 7000);
 }
 
-function dismissInfoToast() {
-    if (infoTimer) {
-        clearTimeout(infoTimer);
-        infoTimer = null;
-    }
-    if (infoToast && infoToast.parentNode) infoToast.parentNode.removeChild(infoToast);
-    infoToast = null;
-}
-
-function showInfoToast(message) {
-    dismissInfoToast();
-    dismissUndoToast();
-
-    infoToast = document.createElement('div');
-    infoToast.setAttribute('role', 'status');
-    infoToast.style.cssText = [
-        'position:fixed',
-        'left:16px',
-        'bottom:16px',
-        'z-index:2000',
-        'max-width:min(340px, calc(100vw - 32px))',
-        'padding:10px 14px',
-        'border-radius:10px',
-        'background:rgba(15,15,19,0.96)',
-        'border:1px solid rgba(255,255,255,0.14)',
-        'color:#f5f5f7',
-        'font:500 0.82rem/1.4 Outfit, sans-serif',
-        'box-shadow:0 10px 30px rgba(0,0,0,0.5)'
-    ].join(';');
-    infoToast.textContent = message;
-    document.body.appendChild(infoToast);
-    infoTimer = setTimeout(dismissInfoToast, 5000);
-}
-
 // Form edit helpers
+const cancelEditBtn = document.getElementById('cancel-edit');
+
+function syncEditControls() {
+    if (!cancelEditBtn) return;
+    const editing = editingTransactionIndex !== null || editingDebtIndex !== null;
+    cancelEditBtn.style.display = editing ? 'inline-flex' : 'none';
+}
+
+function focusEditForm(inputId) {
+    const card = document.querySelector('.form-card');
+    if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.remove('editing-flash');
+        void card.offsetWidth;
+        card.classList.add('editing-flash');
+        setTimeout(() => card.classList.remove('editing-flash'), 1800);
+    }
+    const input = document.getElementById(inputId);
+    if (input) setTimeout(() => { input.focus({ preventScroll: true }); input.select(); }, 300);
+}
+
 function resetTransactionForm() {
     transactionForm.reset();
     editingTransactionIndex = null;
@@ -709,6 +696,7 @@ function resetTransactionForm() {
     txDateInput.value = getLocalDateString();
     setTransactionType('income');
     updateEurPreview();
+    syncEditControls();
 }
 
 function resetDebtForm() {
@@ -716,6 +704,7 @@ function resetDebtForm() {
     editingDebtIndex = null;
     debtSubmitBtn.textContent = 'Registrar Deuda';
     formPanelTitle.innerText = 'Nueva Deuda';
+    syncEditControls();
 }
 
 function startEditTransaction(index) {
@@ -735,7 +724,8 @@ function startEditTransaction(index) {
     formPanelTitle.innerText = 'Editar Movimiento';
     txSubmitBtn.textContent = 'Guardar Cambios';
     updateEurPreview();
-    transactionForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    syncEditControls();
+    focusEditForm('desc');
 }
 
 function startEditDebt(index) {
@@ -749,7 +739,17 @@ function startEditDebt(index) {
     switchTab('debt');
     formPanelTitle.innerText = 'Editar Deuda';
     debtSubmitBtn.textContent = 'Guardar Cambios';
-    debtForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    syncEditControls();
+    focusEditForm('debt-desc');
+}
+
+if (cancelEditBtn) {
+    cancelEditBtn.addEventListener('click', () => {
+        const wasDebt = editingDebtIndex !== null;
+        if (wasDebt) resetDebtForm();
+        else resetTransactionForm();
+        switchTab(wasDebt ? 'debt' : 'transaction');
+    });
 }
 
 // Render Transactions
@@ -788,8 +788,8 @@ function renderTransactions() {
             </div>
             <div class="item-date">${new Date(t.date + 'T00:00:00').toLocaleDateString()}</div>
             <div class="row-actions">
-                <button type="button" class="delete-btn edit-btn" onclick="startEditTransaction(${originalIndex})" title="Editar movimiento" aria-label="Editar movimiento">${EDIT_ICON_SVG}</button>
-                <button type="button" class="delete-btn trash-btn" onclick="deleteTransaction(${originalIndex})" title="Eliminar movimiento" aria-label="Eliminar movimiento">${TRASH_ICON_SVG}</button>
+                <button type="button" class="delete-btn edit-btn row-action-btn" data-action="edit-transaction" data-index="${originalIndex}" title="Editar movimiento" aria-label="Editar movimiento">${EDIT_ICON_SVG}<span class="action-label">Editar</span></button>
+                <button type="button" class="delete-btn trash-btn row-action-btn" data-action="delete-transaction" data-index="${originalIndex}" title="Eliminar movimiento" aria-label="Eliminar movimiento">${TRASH_ICON_SVG}</button>
             </div>
         `;
         transactionList.appendChild(item);
@@ -827,13 +827,32 @@ function renderDebts() {
             </div>
             <div class="item-amount pending">${formatCurrency(d.amount)}</div>
             <div class="row-actions">
-                <button type="button" class="delete-btn edit-btn" onclick="startEditDebt(${originalIndex})" title="Editar deuda" aria-label="Editar deuda">${EDIT_ICON_SVG}</button>
-                <button type="button" class="delete-btn trash-btn" onclick="deleteDebt(${originalIndex})" title="Eliminar deuda" aria-label="Eliminar deuda">${TRASH_ICON_SVG}</button>
+                <button type="button" class="delete-btn edit-btn row-action-btn" data-action="edit-debt" data-index="${originalIndex}" title="Editar deuda" aria-label="Editar deuda">${EDIT_ICON_SVG}<span class="action-label">Editar</span></button>
+                <button type="button" class="delete-btn trash-btn row-action-btn" data-action="delete-debt" data-index="${originalIndex}" title="Eliminar deuda" aria-label="Eliminar deuda">${TRASH_ICON_SVG}</button>
             </div>
         `;
         debtList.appendChild(item);
     });
 }
+
+// List row actions (delegación: funciona también en pantallas táctiles)
+function handleListAction(event) {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+
+    const index = Number(button.dataset.index);
+    if (!Number.isInteger(index) || index < 0) return;
+
+    switch (button.dataset.action) {
+        case 'edit-transaction': startEditTransaction(index); break;
+        case 'delete-transaction': deleteTransaction(index); break;
+        case 'edit-debt': startEditDebt(index); break;
+        case 'delete-debt': deleteDebt(index); break;
+    }
+}
+
+transactionList.addEventListener('click', handleListAction);
+debtList.addEventListener('click', handleListAction);
 
 // Currency Preview & Type Toggles
 const amountInputEl = document.getElementById('amount');
@@ -959,13 +978,16 @@ paymentForm.addEventListener('submit', (e) => {
     const debt = debts[debtIndex];
     if (debtIndex === '' || !debt) return;
 
-    let paymentCents = toCents(parseFloat(document.getElementById('payment-amount').value));
+    const paymentCents = toCents(parseFloat(document.getElementById('payment-amount').value));
     const debtCents = toCents(debt.amount);
     if (paymentCents <= 0) return;
 
     if (paymentCents > debtCents) {
-        paymentCents = debtCents;
-        showInfoToast(`El abono se ajustó al saldo pendiente: ${formatCurrency(fromCents(paymentCents))}`);
+        showAlertModal(
+            'No se puede realizar el abono',
+            `El monto ingresado (${formatCurrency(fromCents(paymentCents))}) supera el saldo pendiente de la deuda (${formatCurrency(debt.amount)}). Ingresa un monto menor o igual al saldo.`
+        );
+        return;
     }
 
     debt.amount = fromCents(debtCents - paymentCents);
@@ -1052,6 +1074,25 @@ function closeConfirmModal() {
     confirmModal.style.display = 'none';
     pendingConfirmAction = null;
 }
+
+// Alert modal (avisos que requieren acknowledgement)
+const alertModal = document.getElementById('alert-modal');
+const alertTitleEl = document.getElementById('alert-title');
+const alertMessageEl = document.getElementById('alert-message');
+const alertAcceptBtn = document.getElementById('alert-accept');
+
+function showAlertModal(title, message) {
+    alertTitleEl.textContent = title;
+    alertMessageEl.textContent = message;
+    alertModal.style.display = 'flex';
+    focusModal(alertModal);
+}
+
+function closeAlertModal() {
+    alertModal.style.display = 'none';
+}
+
+if (alertAcceptBtn) alertAcceptBtn.addEventListener('click', closeAlertModal);
 
 document.getElementById('clear-filter').addEventListener('click', () => {
     if (transactions.length > 0) {
@@ -1280,6 +1321,7 @@ window.addEventListener('click', (event) => {
     if (event.target === detailsModal) closeModal();
     if (event.target === confirmModal) closeConfirmModal();
     if (event.target === bcvModal) closeBcvModal();
+    if (event.target === alertModal) closeAlertModal();
 });
 
 window.addEventListener('keydown', (event) => {
@@ -1287,6 +1329,7 @@ window.addEventListener('keydown', (event) => {
         closeModal();
         closeConfirmModal();
         closeBcvModal();
+        closeAlertModal();
         return;
     }
 

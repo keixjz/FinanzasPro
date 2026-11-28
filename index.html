@@ -17,12 +17,12 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#f03244">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <script>window.SITE_VERSION = "2026-11-28T14-44-07Z";</script>
+    <script>window.SITE_VERSION = "2026-11-28T14-56-26Z";</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="style.css?v=2026-11-28T14-44-07Z">
+    <link rel="stylesheet" href="style.css?v=2026-11-28T14-56-26Z">
 </head>
 <body>
     <div class="container">
@@ -101,7 +101,10 @@
             <aside class="form-panel">
                 <div class="card form-card">
                     <div class="form-card-header">
-                        <h2 class="form-panel-title" id="form-panel-title">Nuevo Registro</h2>
+                        <div class="form-title-row">
+                            <h2 class="form-panel-title" id="form-panel-title">Nuevo Registro</h2>
+                            <button type="button" id="cancel-edit" class="cancel-edit-btn" style="display: none;">Cancelar edición</button>
+                        </div>
                         <div class="tabs">
                             <button type="button" class="tab active" onclick="switchTab('transaction')">Movimiento</button>
                             <button type="button" class="tab" onclick="switchTab('debt')">Deuda</button>
@@ -287,7 +290,17 @@
         </div>
     </div>
 
-    <script src="script.js?v=2026-11-28T14-44-07Z"></script>
-    <script src="updater.js?v=2026-11-28T14-44-07Z"></script>
+    <div id="alert-modal" class="modal-overlay" style="display: none;" role="alertdialog" aria-modal="true" aria-labelledby="alert-title" aria-describedby="alert-message">
+        <div class="modal-content confirm-modal-card card">
+            <h3 id="alert-title" class="section-title">Aviso</h3>
+            <p id="alert-message" class="confirm-message"></p>
+            <div class="confirm-actions">
+                <button type="button" id="alert-accept" class="btn-danger">Entendido</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js?v=2026-11-28T14-56-26Z"></script>
+    <script src="updater.js?v=2026-11-28T14-56-26Z"></script>
 </body>
 </html>
