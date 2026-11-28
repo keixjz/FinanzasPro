@@ -1,7 +1,9 @@
 // State Management
 const BCV_PRIMARY_URL = 'https://rates.dolarvzla.com/bcv/current.json';
+const BCV_SECONDARY_URL = 'https://datos.cromstudio.com.ve/tasa';
 const BCV_USD_API_URL = 'https://ve.dolarapi.com/v1/dolares/oficial';
 const BCV_EUR_API_URL = 'https://ve.dolarapi.com/v1/euros/oficial';
+const BCV_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 
 let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
 let debts = JSON.parse(localStorage.getItem('debts')) || [];
@@ -12,6 +14,7 @@ let bcvRateData = rawBcvData
         eurRate: rawBcvData.eurRate ?? null,
         updatedAt: rawBcvData.updatedAt ?? null,
         lastCheckedDate: rawBcvData.lastCheckedDate ?? null,
+        lastCheckedAt: rawBcvData.lastCheckedAt ?? 0,
         isManual: Boolean(rawBcvData.isManual)
     }
     : null;
@@ -179,6 +182,22 @@ async function fetchPrimaryBcvRates() {
     };
 }
 
+async function fetchSecondaryBcvRates() {
+    const response = await fetch(BCV_SECONDARY_URL, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const usdRate = parseFloat(data?.tasas?.USD);
+    const eurRate = parseFloat(data?.tasas?.EUR);
+    if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(eurRate) || eurRate <= 0) {
+        throw new Error('Tasas inválidas en fuente secundaria');
+    }
+    return {
+        usdRate,
+        eurRate,
+        updatedAt: data?.fecha_valor || data?.actualizado_el || getLocalDateString()
+    };
+}
+
 async function fetchSingleRate(url) {
     const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -189,7 +208,9 @@ async function fetchSingleRate(url) {
 }
 
 async function fetchBcvRate(forceAuto = false) {
-    if (bcvRateData?.isManual && !forceAuto) {
+    const today = getLocalDateString();
+    const manualSameDay = bcvRateData?.isManual && bcvRateData?.lastCheckedDate === today;
+    if (manualSameDay && !forceAuto) {
         updateBcvBadge();
         updateVESDisplay();
         updateEurPreview();
@@ -212,13 +233,20 @@ async function fetchBcvRate(forceAuto = false) {
             nextEur = primary.eurRate;
             updatedAt = primary.updatedAt;
         } catch {
-            const [usdRes, eurRes] = await Promise.allSettled([
-                fetchSingleRate(BCV_USD_API_URL),
-                fetchSingleRate(BCV_EUR_API_URL)
-            ]);
-            nextUsd = usdRes.status === 'fulfilled' ? usdRes.value.rate : bcvRateData?.usdRate ?? null;
-            nextEur = eurRes.status === 'fulfilled' ? eurRes.value.rate : bcvRateData?.eurRate ?? null;
-            updatedAt = (usdRes.status === 'fulfilled' ? usdRes.value.updatedAt : null) || getLocalDateString();
+            try {
+                const secondary = await fetchSecondaryBcvRates();
+                nextUsd = secondary.usdRate;
+                nextEur = secondary.eurRate;
+                updatedAt = secondary.updatedAt;
+            } catch {
+                const [usdRes, eurRes] = await Promise.allSettled([
+                    fetchSingleRate(BCV_USD_API_URL),
+                    fetchSingleRate(BCV_EUR_API_URL)
+                ]);
+                nextUsd = usdRes.status === 'fulfilled' ? usdRes.value.rate : bcvRateData?.usdRate ?? null;
+                nextEur = eurRes.status === 'fulfilled' ? eurRes.value.rate : bcvRateData?.eurRate ?? null;
+                updatedAt = (usdRes.status === 'fulfilled' ? usdRes.value.updatedAt : null) || today;
+            }
         }
 
         if (!nextUsd && !nextEur) {
@@ -229,7 +257,8 @@ async function fetchBcvRate(forceAuto = false) {
             usdRate: nextUsd,
             eurRate: nextEur,
             updatedAt,
-            lastCheckedDate: getLocalDateString(),
+            lastCheckedDate: today,
+            lastCheckedAt: Date.now(),
             isManual: false
         };
         localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
@@ -929,6 +958,7 @@ bcvForm.addEventListener('submit', (e) => {
         eurRate,
         updatedAt: getLocalDateString(),
         lastCheckedDate: getLocalDateString(),
+        lastCheckedAt: Date.now(),
         isManual: true
     };
     localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
@@ -954,14 +984,23 @@ window.addEventListener('keydown', (event) => {
     }
 });
 
+function checkAndRefreshBcvRates() {
+    const today = getLocalDateString();
+    const isNewDay = bcvRateData?.lastCheckedDate !== today;
+    const isStale = !bcvRateData?.lastCheckedAt || (Date.now() - bcvRateData.lastCheckedAt >= BCV_REFRESH_INTERVAL_MS);
+    if (isNewDay || isStale) {
+        fetchBcvRate();
+    }
+}
+
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !bcvRateData?.isManual) {
-        const today = getLocalDateString();
-        if (bcvRateData?.lastCheckedDate !== today) {
-            fetchBcvRate();
-        }
+    if (document.visibilityState === 'visible') {
+        checkAndRefreshBcvRates();
     }
 });
+
+window.addEventListener('focus', checkAndRefreshBcvRates);
+setInterval(checkAndRefreshBcvRates, BCV_REFRESH_INTERVAL_MS);
 
 // Initial Load
 updateBcvBadge();
