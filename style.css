@@ -167,6 +167,52 @@ body {
     gap: 0.5rem;
 }
 
+.cloud-btn {
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0 0.75rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-elevated);
+    color: var(--text-main);
+    font: 600 0.78rem 'Outfit', sans-serif;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.cloud-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.cloud-btn.is-synced {
+    border-color: rgba(24, 224, 131, 0.5);
+    color: var(--income);
+}
+
+.auth-label {
+    display: block;
+    margin: 0.9rem 0 0.35rem;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.auth-input {
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 0.8rem;
+}
+
+.auth-status {
+    min-height: 1.1rem;
+    margin: 0.65rem 0 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
 .install-btn {
     height: 38px;
     display: inline-flex;

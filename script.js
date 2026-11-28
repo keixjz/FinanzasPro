@@ -6,6 +6,13 @@ const BCV_EUR_API_URL = 'https://ve.dolarapi.com/v1/euros/oficial';
 const BCV_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 const BCV_RATE_DECIMALS = 4;
 
+// Supabase (plan Free). La clave anon es pública; el acceso se controla con RLS.
+const SUPABASE_URL = 'https://xdjfzdnshgobbhtftctk.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhkamZ6ZG5zaGdvYmJodGZ0Y3RrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NzUxNzksImV4cCI6MjExMTQ1MTE3OX0.v6SnMoqtXEG9HoemvMyY2emp9H39ZRRXpRqauVkKrPM';
+const AUTH_SESSION_KEY = 'finanzaspro-auth-session';
+const DATA_UPDATED_KEY = 'finanzaspro-data-updated-at';
+const PENDING_SYNC_KEY = 'finanzaspro-pending-sync';
+
 function roundBcvRate(value) {
     if (value === null || value === undefined || value === '') return null;
     const numeric = Number(value);
@@ -1160,6 +1167,38 @@ function closeAlertModal() {
 
 if (alertAcceptBtn) alertAcceptBtn.addEventListener('click', closeAlertModal);
 
+// Cuenta / sincronización
+const authModal = document.getElementById('auth-modal');
+const cloudBtn = document.getElementById('cloud-btn');
+const authCancelBtn = document.getElementById('auth-cancel');
+const authSendBtn = document.getElementById('auth-send');
+const authSyncNowBtn = document.getElementById('auth-sync-now');
+const authSignoutBtn = document.getElementById('auth-signout');
+
+function openAuthModal() {
+    authModal.style.display = 'flex';
+    setCloudStatus(authSession ? 'Sincronización automática activada.' : 'Inicia sesión para sincronizar tus movimientos.');
+    updateCloudUi();
+    focusModal(authModal);
+}
+
+function closeAuthModal() {
+    authModal.style.display = 'none';
+}
+
+if (cloudBtn) cloudBtn.addEventListener('click', openAuthModal);
+if (authCancelBtn) authCancelBtn.addEventListener('click', closeAuthModal);
+if (authSendBtn) authSendBtn.addEventListener('click', sendMagicLink);
+if (authSyncNowBtn) authSyncNowBtn.addEventListener('click', () => syncNow());
+if (authSignoutBtn) {
+    authSignoutBtn.addEventListener('click', () => {
+        clearAuthSession();
+        localStorage.removeItem(PENDING_SYNC_KEY);
+        if (authModal) authModal.style.display = 'none';
+        showAlertModal('Sesión cerrada', 'Tus movimientos siguen guardados en este dispositivo.');
+    });
+}
+
 // PWA install
 const installModal = document.getElementById('install-modal');
 const installBtn = document.getElementById('install-btn');
@@ -1302,6 +1341,261 @@ function deleteDebt(index) {
 function saveData() {
     localStorage.setItem('transactions', JSON.stringify(transactions));
     localStorage.setItem('debts', JSON.stringify(debts));
+    markLocalChange();
+}
+
+// Sincronización con Supabase: localStorage sigue siendo la caché local/offline.
+let authSession = loadAuthSession();
+let syncInFlight = false;
+let syncTimer = null;
+
+function loadAuthSession() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY));
+        if (!raw?.access_token) return null;
+        return raw;
+    } catch (error) {
+        return null;
+    }
+}
+
+function saveAuthSession(session) {
+    authSession = session;
+    localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+    updateCloudUi();
+}
+
+function clearAuthSession() {
+    authSession = null;
+    localStorage.removeItem(AUTH_SESSION_KEY);
+    updateCloudUi();
+}
+
+function sbHeaders(authenticated = false) {
+    const headers = {
+        apikey: SUPABASE_ANON_KEY,
+        'Content-Type': 'application/json'
+    };
+    if (authenticated && authSession?.access_token) {
+        headers.Authorization = `Bearer ${authSession.access_token}`;
+    }
+    return headers;
+}
+
+async function refreshAuthSession() {
+    if (!authSession?.expires_at || Date.now() < authSession.expires_at - 60 * 1000) return authSession;
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+            method: 'POST',
+            headers: sbHeaders(),
+            body: JSON.stringify({ refresh_token: authSession.refresh_token })
+        });
+        if (!response.ok) throw new Error('No se pudo renovar la sesión');
+        const data = await response.json();
+        saveAuthSession({
+            ...authSession,
+            access_token: data.access_token,
+            refresh_token: data.refresh_token || authSession.refresh_token,
+            expires_at: Date.now() + (data.expires_in || 3600) * 1000
+        });
+        return authSession;
+    } catch (error) {
+        clearAuthSession();
+        return null;
+    }
+}
+
+async function loadAuthUser() {
+    const session = await refreshAuthSession();
+    if (!session) return null;
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: sbHeaders(true) });
+        if (!response.ok) throw new Error('Sesión vencida');
+        const user = await response.json();
+        saveAuthSession({
+            ...session,
+            user: { id: user.id, email: user.email || session.user?.email || '' }
+        });
+        return authSession;
+    } catch (error) {
+        clearAuthSession();
+        return null;
+    }
+}
+
+function normalizeTransaction(t) {
+    return {
+        ...t,
+        amount: fromCents(toCents(t.amount)),
+        ...(t.originalAmount ? { originalAmount: fromCents(toCents(t.originalAmount)) } : {})
+    };
+}
+
+function normalizeDebt(d) {
+    return { ...d, amount: fromCents(toCents(d.amount)) };
+}
+
+function applyRemotePayload(payload, updatedAt) {
+    if (!payload) return;
+    if (Array.isArray(payload.transactions)) {
+        transactions = payload.transactions.map(normalizeTransaction);
+        localStorage.setItem('transactions', JSON.stringify(transactions));
+    }
+    if (Array.isArray(payload.debts)) {
+        debts = payload.debts.map(normalizeDebt);
+        localStorage.setItem('debts', JSON.stringify(debts));
+    }
+    localStorage.setItem(DATA_UPDATED_KEY, updatedAt || new Date().toISOString());
+    updateUI();
+}
+
+async function pushLocalData(session) {
+    const updatedAt = new Date().toISOString();
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/app_data`, {
+        method: 'POST',
+        headers: {
+            ...sbHeaders(true),
+            Prefer: 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify({
+            user_id: session.user.id,
+            payload: { transactions, debts },
+            updated_at: updatedAt
+        })
+    });
+    if (!response.ok) throw new Error('No se pudo subir la información');
+    localStorage.setItem(DATA_UPDATED_KEY, updatedAt);
+}
+
+async function syncNow() {
+    if (!authSession || syncInFlight) return;
+    const session = await loadAuthUser();
+    if (!session) return;
+
+    syncInFlight = true;
+    const startedAtIso = new Date().toISOString();
+    setCloudStatus('Sincronizando...');
+
+    try {
+        const response = await fetch(
+            `${SUPABASE_URL}/rest/v1/app_data?user_id=eq.${encodeURIComponent(session.user.id)}&select=payload,updated_at`,
+            { headers: sbHeaders(true) }
+        );
+        if (!response.ok) throw new Error('No se pudo leer la información remota');
+        const rows = await response.json();
+        const remote = rows[0];
+        const localUpdatedAt = localStorage.getItem(DATA_UPDATED_KEY) || '';
+        const pending = localStorage.getItem(PENDING_SYNC_KEY) === '1';
+        const remoteUpdatedAt = remote?.updated_at || '';
+
+        if (!remote || pending || remoteUpdatedAt < localUpdatedAt) {
+            await pushLocalData(session);
+        } else if (remoteUpdatedAt > localUpdatedAt) {
+            applyRemotePayload(remote.payload, remoteUpdatedAt);
+        }
+        localStorage.removeItem(PENDING_SYNC_KEY);
+        setCloudStatus('Sincronizado');
+        updateCloudUi();
+    } catch (error) {
+        localStorage.setItem(PENDING_SYNC_KEY, '1');
+        setCloudStatus('Cambios pendientes · se subirán al volver la conexión');
+        updateCloudUi();
+    } finally {
+        syncInFlight = false;
+        const changedDuringSync = (localStorage.getItem(DATA_UPDATED_KEY) || '') > startedAtIso;
+        if (changedDuringSync || navigator.onLine === false) {
+            scheduleCloudSync(1200);
+        }
+    }
+}
+
+function scheduleCloudSync(delay = 1000) {
+    if (!authSession) return;
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+        syncTimer = null;
+        if (navigator.onLine) syncNow();
+    }, delay);
+}
+
+function markLocalChange() {
+    const updatedAt = new Date().toISOString();
+    localStorage.setItem(DATA_UPDATED_KEY, updatedAt);
+    if (authSession) {
+        localStorage.setItem(PENDING_SYNC_KEY, '1');
+        scheduleCloudSync();
+    }
+}
+
+function setCloudStatus(text) {
+    const status = document.getElementById('auth-sync-status');
+    if (status) status.textContent = text;
+}
+
+function updateCloudUi() {
+    const btn = document.getElementById('cloud-btn');
+    const label = document.getElementById('cloud-label');
+    const signedOut = document.getElementById('auth-signed-out');
+    const signedIn = document.getElementById('auth-signed-in');
+    const email = document.getElementById('auth-user-email');
+
+    if (btn) btn.classList.toggle('is-synced', Boolean(authSession));
+    if (label) label.textContent = authSession ? 'Sincronizado' : 'Cuenta';
+    if (signedOut) signedOut.style.display = authSession ? 'none' : 'block';
+    if (signedIn) signedIn.style.display = authSession ? 'block' : 'none';
+    if (email && authSession) email.textContent = `Sesión: ${authSession.user?.email || 'correo registrado'}`;
+}
+
+async function sendMagicLink() {
+    const emailInput = document.getElementById('auth-email');
+    const status = document.getElementById('auth-status');
+    const email = emailInput?.value.trim();
+    if (!email) {
+        if (status) status.textContent = 'Escribe tu correo electrónico.';
+        emailInput?.focus();
+        return;
+    }
+    if (status) status.textContent = 'Enviando enlace...';
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {
+            method: 'POST',
+            headers: sbHeaders(),
+            body: JSON.stringify({
+                email,
+                create_user: true,
+                emailRedirectTo: `${location.origin}${location.pathname}`
+            })
+        });
+        if (!response.ok) throw new Error('No se pudo enviar el enlace');
+        if (status) status.textContent = `Revisa ${email} y abre el enlace que te enviamos. IMPORTANTE: debes abrirlo en este mismo navegador/dispositivo.`;
+    } catch (error) {
+        if (status) status.textContent = 'No se pudo enviar el enlace. Revisa tu conexión e inténtalo de nuevo.';
+    }
+}
+
+function consumeAuthHash() {
+    const hash = location.hash.substring(1);
+    if (!hash) return false;
+    const params = new URLSearchParams(hash);
+    const accessToken = params.get('access_token');
+    if (!accessToken) return false;
+
+    saveAuthSession({
+        access_token: accessToken,
+        refresh_token: params.get('refresh_token') || '',
+        expires_at: Date.now() + Number(params.get('expires_in') || 3600) * 1000,
+        user: { email: params.get('email') || '' }
+    });
+    history.replaceState(null, '', location.pathname + location.search);
+    showAlertModal('Sesión iniciada', 'Tus movimientos se están sincronizando con tu cuenta.');
+    syncNow();
+    return true;
+}
+
+async function initCloudSync() {
+    if (consumeAuthHash()) return;
+    updateCloudUi();
+    if (authSession) await syncNow();
 }
 
 // Accessibility helpers
@@ -1451,6 +1745,7 @@ window.addEventListener('click', (event) => {
     if (event.target === confirmModal) closeConfirmModal();
     if (event.target === bcvModal) closeBcvModal();
     if (event.target === alertModal) closeAlertModal();
+    if (event.target === authModal) closeAuthModal();
     if (event.target === installModal) closeInstallModal();
 });
 
@@ -1460,6 +1755,7 @@ window.addEventListener('keydown', (event) => {
         closeConfirmModal();
         closeBcvModal();
         closeAlertModal();
+        closeAuthModal();
         closeInstallModal();
         return;
     }
@@ -1567,7 +1863,10 @@ function updateOfflineBanner() {
     wasOffline = !online;
 }
 
-window.addEventListener('online', updateOfflineBanner);
+window.addEventListener('online', () => {
+    updateOfflineBanner();
+    if (authSession) syncNow();
+});
 window.addEventListener('offline', updateOfflineBanner);
 updateOfflineBanner();
 
@@ -1576,3 +1875,4 @@ setTxDate(getLocalDateString());
 updateBcvBadge();
 updateUI();
 fetchBcvRate();
+initCloudSync();
