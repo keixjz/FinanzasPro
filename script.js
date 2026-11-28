@@ -1455,35 +1455,68 @@ function sbHeaders(authenticated = false) {
     return headers;
 }
 
-async function refreshAuthSession() {
-    if (!authSession?.expires_at || Date.now() < authSession.expires_at - 60 * 1000) return authSession;
+async function refreshAuthSession(force = false) {
+    if (!authSession) return null;
+    if (!force && (!authSession.expires_at || Date.now() < authSession.expires_at - 60 * 1000)) return authSession;
+    if (!authSession.refresh_token) return authSession;
+
+    let response;
     try {
-        const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+        response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
             method: 'POST',
             headers: sbHeaders(),
             body: JSON.stringify({ refresh_token: authSession.refresh_token })
         });
-        if (!response.ok) throw new Error('No se pudo renovar la sesión');
-        const data = await response.json();
-        saveAuthSession({
-            ...authSession,
-            access_token: data.access_token,
-            refresh_token: data.refresh_token || authSession.refresh_token,
-            expires_at: Date.now() + (data.expires_in || 3600) * 1000
-        });
-        return authSession;
     } catch (error) {
+        // Sin conexión: conservamos la sesión guardada para reintentarlo después.
+        localStorage.setItem(PENDING_SYNC_KEY, '1');
+        return authSession;
+    }
+
+    if (!response.ok) {
         clearAuthSession();
         return null;
     }
+
+    const data = await response.json();
+    if (!data.access_token) {
+        clearAuthSession();
+        return null;
+    }
+
+    saveAuthSession({
+        ...authSession,
+        access_token: data.access_token,
+        refresh_token: data.refresh_token || authSession.refresh_token,
+        expires_at: Date.now() + (data.expires_in || 3600) * 1000
+    });
+    return authSession;
 }
 
 async function loadAuthUser() {
-    const session = await refreshAuthSession();
+    let session = await refreshAuthSession();
     if (!session) return null;
+
     try {
-        const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: sbHeaders(true) });
-        if (!response.ok) throw new Error('Sesión vencida');
+        let response = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: sbHeaders(true) });
+
+        // Si el reloj del dispositivo está desajustado, el token puede parecer vigente
+        // pero Supabase ya lo haya vencido. Forzamos una renovación antes de cerrar sesión.
+        if ((response.status === 401 || response.status === 403) && session.refresh_token) {
+            session = await refreshAuthSession(true);
+            if (!session) return null;
+            response = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: sbHeaders(true) });
+        }
+
+        if (!response.ok) {
+            if (response.status >= 500 || response.status === 429) {
+                localStorage.setItem(PENDING_SYNC_KEY, '1');
+                return session;
+            }
+            clearAuthSession();
+            return null;
+        }
+
         const user = await response.json();
         saveAuthSession({
             ...session,
@@ -1491,8 +1524,9 @@ async function loadAuthUser() {
         });
         return authSession;
     } catch (error) {
-        clearAuthSession();
-        return null;
+        // Error de red: no cerramos sesión; los cambios siguen pendientes.
+        localStorage.setItem(PENDING_SYNC_KEY, '1');
+        return session;
     }
 }
 
@@ -1807,6 +1841,7 @@ async function initCloudSync() {
     updateCloudUi();
     if (authSession) {
         await syncNow();
+        if (!authSession && !authGateDismissed) openAuthModal({ forced: true });
         return;
     }
     if (!authGateDismissed) {
