@@ -1,7 +1,7 @@
 {
-  "name": "Finanzas kei",
-  "short_name": "Finanzas",
-  "description": "Control de ingresos, egresos y deudas",
+  "name": "KontaKei",
+  "short_name": "KontaKei",
+  "description": "Control de ingresos, egresos y deudas en Bs., USD y EUR",
   "lang": "es",
   "start_url": "./",
   "scope": "./",

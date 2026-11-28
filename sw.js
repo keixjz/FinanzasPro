@@ -1,6 +1,6 @@
 // Service worker: red primero, caché como respaldo offline.
 // version.json y las APIs de tasas nunca se cachean: siempre deben reflejar el estado real.
-const CACHE_NAME = 'finanzaspro-shell-v2';
+const CACHE_NAME = 'kontakei-shell-v3';
 
 const APP_SHELL = [
     './',
@@ -9,6 +9,7 @@ const APP_SHELL = [
     './script.js',
     './updater.js',
     './manifest.json',
+    './brand-icon.svg',
     './icon-192.png',
     './icon-512.png'
 ];

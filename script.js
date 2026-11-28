@@ -1573,7 +1573,7 @@ window.addEventListener('beforeinstallprompt', (event) => {
 window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
     closeInstallModal();
-    showAlertModal('Aplicación instalada', 'Ya puedes abrir Finanzas kei desde la pantalla de inicio.');
+    showAlertModal('Aplicación instalada', 'Ya puedes abrir KontaKei desde la pantalla de inicio.');
 });
 
 if (installAndroidBtn) {
