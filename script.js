@@ -1171,31 +1171,102 @@ if (alertAcceptBtn) alertAcceptBtn.addEventListener('click', closeAlertModal);
 const authModal = document.getElementById('auth-modal');
 const cloudBtn = document.getElementById('cloud-btn');
 const authCancelBtn = document.getElementById('auth-cancel');
+const authChoice = document.getElementById('auth-choice');
+const authForm = document.getElementById('auth-form');
+const authFormTitle = document.getElementById('auth-form-title');
+const authSubmitBtn = document.getElementById('auth-submit');
 const authSendBtn = document.getElementById('auth-send');
+const authHaveAccountBtn = document.getElementById('auth-have-account');
+const authCreateAccountBtn = document.getElementById('auth-create-account');
+const authBackBtn = document.getElementById('auth-back');
+const authOfflineBtn = document.getElementById('auth-offline');
+const authSavePasswordBtn = document.getElementById('auth-save-password');
 const authSyncNowBtn = document.getElementById('auth-sync-now');
 const authSignoutBtn = document.getElementById('auth-signout');
 
-function openAuthModal() {
-    authModal.style.display = 'flex';
-    setCloudStatus(authSession ? 'Sincronización automática activada.' : 'Inicia sesión para sincronizar tus movimientos.');
+let authRequired = false;
+let authMode = 'login';
+let authGateDismissed = false;
+try {
+    authGateDismissed = sessionStorage.getItem('finanzaspro-auth-skipped') === '1';
+} catch (error) {
+    authGateDismissed = false;
+}
+
+function showAuthChoice() {
+    authMode = 'login';
+    if (authChoice) authChoice.style.display = 'block';
+    if (authForm) authForm.style.display = 'none';
+    const status = document.getElementById('auth-status');
+    if (status) status.textContent = '';
+}
+
+function showAuthForm(mode) {
+    authMode = mode;
+    if (authChoice) authChoice.style.display = 'none';
+    if (authForm) authForm.style.display = 'block';
+    if (authFormTitle) authFormTitle.textContent = mode === 'signup' ? 'Crear cuenta' : 'Iniciar sesión';
+    if (authSubmitBtn) authSubmitBtn.textContent = mode === 'signup' ? 'Crear cuenta' : 'Entrar';
+    const status = document.getElementById('auth-status');
+    if (status) status.textContent = '';
+    const emailInput = document.getElementById('auth-email');
+    if (emailInput) setTimeout(() => emailInput.focus(), 0);
+}
+
+function openAuthModal({ forced = false } = {}) {
+    if (forced) authRequired = true;
+    showAuthChoice();
+    if (authOfflineBtn) authOfflineBtn.style.display = navigator.onLine ? 'none' : 'inline-flex';
+    setCloudStatus(authSession ? 'Sincronización automática activada.' : 'Inicia sesión o crea una cuenta para sincronizar tus movimientos.');
     updateCloudUi();
+    authModal.style.display = 'flex';
     focusModal(authModal);
 }
 
-function closeAuthModal() {
+function closeAuthModal({ force = false } = {}) {
+    if (authRequired && !force && !authSession && !authGateDismissed) {
+        const status = document.getElementById('auth-status');
+        if (status && authForm.style.display !== 'none') {
+            status.textContent = 'Inicia sesión, crea una cuenta o continúa sin conexión para usar la app.';
+        } else {
+            showAlertModal('Acceso requerido', 'Inicia sesión o crea una cuenta para continuar. Si estás sin conexión, usa “Continuar sin conexión”.');
+        }
+        return;
+    }
     authModal.style.display = 'none';
 }
 
-if (cloudBtn) cloudBtn.addEventListener('click', openAuthModal);
-if (authCancelBtn) authCancelBtn.addEventListener('click', closeAuthModal);
+if (cloudBtn) cloudBtn.addEventListener('click', () => openAuthModal());
+if (authCancelBtn) authCancelBtn.addEventListener('click', () => closeAuthModal());
+if (authHaveAccountBtn) authHaveAccountBtn.addEventListener('click', () => showAuthForm('login'));
+if (authCreateAccountBtn) authCreateAccountBtn.addEventListener('click', () => showAuthForm('signup'));
+if (authBackBtn) authBackBtn.addEventListener('click', showAuthChoice);
+if (authOfflineBtn) {
+    authOfflineBtn.addEventListener('click', () => {
+        authGateDismissed = true;
+        authRequired = false;
+        try {
+            sessionStorage.setItem('finanzaspro-auth-skipped', '1');
+        } catch (error) {
+            // Sin almacenamiento de sesión: la opción sigue funcionando en esta visita.
+        }
+        closeAuthModal({ force: true });
+        showAlertModal('Modo sin conexión', 'Puedes seguir registrando movimientos en este dispositivo. Se subirán cuando inicies sesión con conexión.');
+    });
+}
+if (authSubmitBtn) authSubmitBtn.addEventListener('click', () => {
+    if (authMode === 'signup') signUpWithPassword();
+    else signInWithPassword();
+});
 if (authSendBtn) authSendBtn.addEventListener('click', sendMagicLink);
+if (authSavePasswordBtn) authSavePasswordBtn.addEventListener('click', saveAccountPassword);
 if (authSyncNowBtn) authSyncNowBtn.addEventListener('click', () => syncNow());
 if (authSignoutBtn) {
     authSignoutBtn.addEventListener('click', () => {
         clearAuthSession();
         localStorage.removeItem(PENDING_SYNC_KEY);
-        if (authModal) authModal.style.display = 'none';
         showAlertModal('Sesión cerrada', 'Tus movimientos siguen guardados en este dispositivo.');
+        openAuthModal({ forced: true });
     });
 }
 
@@ -1546,6 +1617,36 @@ function updateCloudUi() {
     if (email && authSession) email.textContent = `Sesión: ${authSession.user?.email || 'correo registrado'}`;
 }
 
+async function readAuthError(response) {
+    let message = 'No se pudo completar la operación';
+    try {
+        const data = await response.json();
+        message = data.msg || data.error_description || data.error || message;
+    } catch (error) {
+        return 'No se pudo completar la operación. Revisa tu conexión.';
+    }
+
+    if (/invalid login credentials/i.test(message)) return 'Correo o contraseña incorrectos.';
+    if (/user already registered/i.test(message)) return 'Ya existe una cuenta con ese correo. Inicia sesión.';
+    if (/password should be at least/i.test(message)) return 'La contraseña debe tener al menos 6 caracteres.';
+    if (/unable to validate email/i.test(message)) return 'El correo no es válido.';
+    return message;
+}
+
+function applyAuthData(data) {
+    if (!data?.access_token) return false;
+    saveAuthSession({
+        access_token: data.access_token,
+        refresh_token: data.refresh_token || '',
+        expires_at: Date.now() + (data.expires_in || 3600) * 1000,
+        user: { id: data.user?.id, email: data.user?.email || document.getElementById('auth-email')?.value.trim() || '' }
+    });
+    authRequired = false;
+    closeAuthModal({ force: true });
+    syncNow();
+    return true;
+}
+
 async function sendMagicLink() {
     const emailInput = document.getElementById('auth-email');
     const status = document.getElementById('auth-status');
@@ -1566,10 +1667,82 @@ async function sendMagicLink() {
                 emailRedirectTo: `${location.origin}${location.pathname}`
             })
         });
-        if (!response.ok) throw new Error('No se pudo enviar el enlace');
+        if (!response.ok) throw new Error(await readAuthError(response));
         if (status) status.textContent = `Revisa ${email} y abre el enlace que te enviamos. IMPORTANTE: debes abrirlo en este mismo navegador/dispositivo.`;
     } catch (error) {
-        if (status) status.textContent = 'No se pudo enviar el enlace. Revisa tu conexión e inténtalo de nuevo.';
+        if (status) status.textContent = error.message || 'No se pudo enviar el enlace.';
+    }
+}
+
+async function signInWithPassword() {
+    const email = document.getElementById('auth-email')?.value.trim();
+    const password = document.getElementById('auth-password')?.value;
+    const status = document.getElementById('auth-status');
+    if (!email || !password) {
+        if (status) status.textContent = 'Escribe tu correo y tu contraseña.';
+        return;
+    }
+    if (status) status.textContent = 'Iniciando sesión...';
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+            method: 'POST',
+            headers: sbHeaders(),
+            body: JSON.stringify({ email, password })
+        });
+        if (!response.ok) throw new Error(await readAuthError(response));
+        const data = await response.json();
+        if (!applyAuthData(data)) throw new Error('El servidor no devolvió una sesión válida.');
+    } catch (error) {
+        if (status) status.textContent = error.message || 'No se pudo iniciar sesión.';
+    }
+}
+
+async function signUpWithPassword() {
+    const email = document.getElementById('auth-email')?.value.trim();
+    const password = document.getElementById('auth-password')?.value;
+    const status = document.getElementById('auth-status');
+    if (!email || !password) {
+        if (status) status.textContent = 'Escribe tu correo y una contraseña de al menos 6 caracteres.';
+        return;
+    }
+    if (status) status.textContent = 'Creando cuenta...';
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+            method: 'POST',
+            headers: sbHeaders(),
+            body: JSON.stringify({ email, password, emailRedirectTo: `${location.origin}${location.pathname}` })
+        });
+        if (!response.ok) throw new Error(await readAuthError(response));
+        const data = await response.json();
+        if (applyAuthData(data)) return;
+        if (status) status.textContent = `Cuenta creada. Revisa ${email} para confirmarla y luego entra con tu contraseña.`;
+    } catch (error) {
+        if (status) status.textContent = error.message || 'No se pudo crear la cuenta.';
+    }
+}
+
+async function saveAccountPassword() {
+    const password = document.getElementById('auth-new-password')?.value;
+    const status = document.getElementById('auth-sync-status');
+    if (!password || password.length < 6) {
+        if (status) status.textContent = 'La contraseña debe tener al menos 6 caracteres.';
+        return;
+    }
+    const session = await refreshAuthSession();
+    if (!session) return;
+    if (status) status.textContent = 'Guardando contraseña...';
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+            method: 'PUT',
+            headers: sbHeaders(true),
+            body: JSON.stringify({ password })
+        });
+        if (!response.ok) throw new Error(await readAuthError(response));
+        if (status) status.textContent = 'Contraseña guardada. Ya puedes entrar con correo y contraseña.';
+        const input = document.getElementById('auth-new-password');
+        if (input) input.value = '';
+    } catch (error) {
+        if (status) status.textContent = error.message || 'No se pudo guardar la contraseña.';
     }
 }
 
@@ -1587,6 +1760,8 @@ function consumeAuthHash() {
         user: { email: params.get('email') || '' }
     });
     history.replaceState(null, '', location.pathname + location.search);
+    authRequired = false;
+    closeAuthModal({ force: true });
     showAlertModal('Sesión iniciada', 'Tus movimientos se están sincronizando con tu cuenta.');
     syncNow();
     return true;
@@ -1595,7 +1770,13 @@ function consumeAuthHash() {
 async function initCloudSync() {
     if (consumeAuthHash()) return;
     updateCloudUi();
-    if (authSession) await syncNow();
+    if (authSession) {
+        await syncNow();
+        return;
+    }
+    if (!authGateDismissed) {
+        openAuthModal({ forced: true });
+    }
 }
 
 // Accessibility helpers

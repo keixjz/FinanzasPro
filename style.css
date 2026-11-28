@@ -205,6 +205,38 @@ body {
     margin-bottom: 0.8rem;
 }
 
+.auth-choice-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    width: 100%;
+    padding: 0.85rem 1rem;
+}
+
+.auth-choice-btn small {
+    font-size: 0.7rem;
+    font-weight: 400;
+    opacity: 0.8;
+}
+
+.auth-form-title {
+    margin: 0.9rem 0 0.3rem;
+    font-size: 0.95rem;
+    color: var(--text-main);
+}
+
+.auth-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.5rem;
+}
+
+.auth-magic {
+    width: 100%;
+    margin-top: 0.5rem;
+}
+
 .auth-status {
     min-height: 1.1rem;
     margin: 0.65rem 0 0;

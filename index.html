@@ -17,12 +17,12 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#f03244">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <script>window.SITE_VERSION = "2026-11-28T15-39-20Z";</script>
+    <script>window.SITE_VERSION = "2026-11-28T16-33-45Z";</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="style.css?v=2026-11-28T15-39-20Z">
+    <link rel="stylesheet" href="style.css?v=2026-11-28T16-33-45Z">
 </head>
 <body>
     <div id="offline-banner" class="offline-banner" role="status" style="display: none;">Sin conexión · usando datos guardados</div>
@@ -324,14 +324,31 @@
             <h3 id="auth-title" class="section-title">Sincronizar entre dispositivos</h3>
             <p class="confirm-message">Inicia sesión con tu correo para ver los mismos movimientos en el navegador, el iPhone y cualquier otro dispositivo. Funciona también con iCloud: usa el correo asociado a tu Apple ID.</p>
             <div id="auth-signed-out">
-                <label for="auth-email" class="auth-label">Correo electrónico</label>
-                <input type="email" id="auth-email" class="auth-input" placeholder="tu@correo.com" autocomplete="email">
-                <button type="button" id="auth-send" class="btn-primary-cta">Enviar enlace de acceso</button>
-                <p id="auth-status" class="auth-status"></p>
+                <div id="auth-choice">
+                    <button type="button" id="auth-have-account" class="btn-primary-cta auth-choice-btn">Ya tengo cuenta <small>Iniciar sesión</small></button>
+                    <button type="button" id="auth-create-account" class="btn-secondary auth-choice-btn">Crear cuenta <small>Nuevo en Finanzas kei</small></button>
+                    <button type="button" id="auth-offline" class="btn-secondary auth-magic" style="display: none;">Continuar sin conexión</button>
+                </div>
+                <div id="auth-form" style="display: none;">
+                    <h4 id="auth-form-title" class="auth-form-title"></h4>
+                    <label for="auth-email" class="auth-label">Correo electrónico</label>
+                    <input type="email" id="auth-email" class="auth-input" placeholder="tu@correo.com" autocomplete="email">
+                    <label for="auth-password" class="auth-label">Contraseña</label>
+                    <input type="password" id="auth-password" class="auth-input" placeholder="Mínimo 6 caracteres" autocomplete="current-password">
+                    <div class="auth-actions">
+                        <button type="button" id="auth-submit" class="btn-primary-cta">Entrar</button>
+                        <button type="button" id="auth-send" class="btn-secondary">Enviar enlace por correo</button>
+                    </div>
+                    <button type="button" id="auth-back" class="btn-secondary auth-magic">Volver</button>
+                    <p id="auth-status" class="auth-status"></p>
+                </div>
             </div>
             <div id="auth-signed-in" style="display: none;">
                 <p id="auth-user-email" class="auth-status"></p>
                 <p id="auth-sync-status" class="auth-status">Sincronización automática activada.</p>
+                <label for="auth-new-password" class="auth-label">Crear o cambiar contraseña</label>
+                <input type="password" id="auth-new-password" class="auth-input" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
+                <button type="button" id="auth-save-password" class="btn-secondary">Guardar contraseña</button>
                 <div class="confirm-actions">
                     <button type="button" id="auth-sync-now" class="btn-secondary">Sincronizar ahora</button>
                     <button type="button" id="auth-signout" class="btn-secondary">Cerrar sesión</button>
@@ -385,7 +402,7 @@
         </div>
     </div>
 
-    <script src="script.js?v=2026-11-28T15-39-20Z"></script>
-    <script src="updater.js?v=2026-11-28T15-39-20Z"></script>
+    <script src="script.js?v=2026-11-28T16-33-45Z"></script>
+    <script src="updater.js?v=2026-11-28T16-33-45Z"></script>
 </body>
 </html>
