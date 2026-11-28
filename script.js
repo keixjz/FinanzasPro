@@ -299,6 +299,16 @@ function getOriginalCurrencyBadge(t) {
     return '';
 }
 
+function formatRateText(rate, currency, wasConverted) {
+    if (!rate?.usdRate) return '';
+    const label = wasConverted ? 'Tasa usada' : 'Tasa del día';
+    if (currency === 'EUR') {
+        const eurText = rate.eurRate ? `€ ${formatRateCompact(rate.eurRate)} · ` : '';
+        return `${label}: ${eurText}$ ${formatRateCompact(rate.usdRate)} Bs.`;
+    }
+    return `${label}: $ ${formatRateCompact(rate.usdRate)} Bs./$`;
+}
+
 function getTransactionRate(t) {
     if (t?.usedUsdRate) {
         return { usdRate: t.usedUsdRate, eurRate: t.usedEurRate || null };
@@ -307,20 +317,29 @@ function getTransactionRate(t) {
 }
 
 function getTransactionRateText(t) {
-    const rate = getTransactionRate(t);
-    if (!rate?.usdRate) return '';
-
-    const wasConverted = t.originalCurrency === 'EUR' || t.originalCurrency === 'VES';
-    const label = wasConverted ? 'Tasa usada' : 'Tasa del día';
-    if (t.originalCurrency === 'EUR') {
-        const eurText = rate.eurRate ? `€ ${formatRateCompact(rate.eurRate)} · ` : '';
-        return `${label}: ${eurText}$ ${formatRateCompact(rate.usdRate)} Bs.`;
-    }
-    return `${label}: $ ${formatRateCompact(rate.usdRate)} Bs./$`;
+    const currency = t?.originalCurrency || 'USD';
+    return formatRateText(getTransactionRate(t), currency, currency === 'EUR' || currency === 'VES');
 }
 
 function getTransactionRateBadge(t) {
     const text = getTransactionRateText(t);
+    return text ? `<small class="tx-rate">${text}</small>` : '';
+}
+
+function getDebtRate(d) {
+    if (d?.usedUsdRate) {
+        return { usdRate: d.usedUsdRate, eurRate: d.usedEurRate || null };
+    }
+    return getRateForDate(getLocalDateString());
+}
+
+function getDebtRateText(d) {
+    const currency = d?.enteredCurrency || 'USD';
+    return formatRateText(getDebtRate(d), currency, currency === 'EUR' || currency === 'VES');
+}
+
+function getDebtRateBadge(d) {
+    const text = getDebtRateText(d);
     return text ? `<small class="tx-rate">${text}</small>` : '';
 }
 
@@ -994,6 +1013,7 @@ function renderDebts() {
         item.innerHTML = `
             <div class="item-name">
                 <span class="item-name-text" title="${d.desc}">${d.desc}</span>
+                ${getDebtRateBadge(d)}
             </div>
             <div class="debt-status-badge">
                 <span class="debt-status-dot">!</span>
@@ -1239,10 +1259,15 @@ debtForm.addEventListener('submit', (e) => {
     }
     if (amount <= 0) return;
 
+    const usedRate = getRateForDate(getLocalDateString());
+    const rateFields = usedRate
+        ? { usedUsdRate: usedRate.usdRate, usedEurRate: usedRate.eurRate || null }
+        : {};
+
     if (editingDebtIndex !== null && debts[editingDebtIndex]) {
-        debts[editingDebtIndex] = { ...debts[editingDebtIndex], desc, amount, enteredCurrency: currency };
+        debts[editingDebtIndex] = { ...debts[editingDebtIndex], desc, amount, enteredCurrency: currency, ...rateFields };
     } else {
-        debts.push({ id: Date.now(), desc, amount, enteredCurrency: currency });
+        debts.push({ id: Date.now(), desc, amount, enteredCurrency: currency, ...rateFields });
     }
 
     saveData();
