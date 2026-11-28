@@ -17,12 +17,12 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#f03244">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <script>window.SITE_VERSION = "2026-11-28T15-04-58Z";</script>
+    <script>window.SITE_VERSION = "2026-11-28T15-08-51Z";</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="style.css?v=2026-11-28T15-04-58Z">
+    <link rel="stylesheet" href="style.css?v=2026-11-28T15-08-51Z">
 </head>
 <body>
     <div id="offline-banner" class="offline-banner" role="status" style="display: none;">Sin conexión · usando datos guardados</div>
@@ -35,7 +35,17 @@
                 <button type="button" id="bcv-refresh-btn" class="bcv-action-btn" title="Actualizar tasa oficial BCV" aria-label="Actualizar tasa oficial BCV">↻</button>
                 <button type="button" id="bcv-edit-btn" class="bcv-action-btn" title="Ajustar tasa manualmente" aria-label="Ajustar tasa manualmente">✎</button>
             </div>
-            <button type="button" id="theme-toggle" class="theme-toggle" title="Cambiar a modo claro" aria-label="Cambiar a modo claro">☀</button>
+            <div class="header-actions">
+                <button type="button" id="install-btn" class="install-btn" title="Instalar la aplicación" aria-label="Instalar la aplicación">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>Instalar</span>
+                </button>
+                <button type="button" id="theme-toggle" class="theme-toggle" title="Cambiar a modo claro" aria-label="Cambiar a modo claro">☀</button>
+            </div>
         </header>
 
         <!-- Resumen KPI -->
@@ -303,6 +313,38 @@
         </div>
     </div>
 
+    <div id="install-modal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="install-title">
+        <div class="modal-content confirm-modal-card card">
+            <h3 id="install-title" class="section-title">Instalar Finanzas kei</h3>
+            <p class="confirm-message">Abre la app como una aplicación instalada y consúltala también sin conexión.</p>
+            <div class="install-options">
+                <section class="install-option">
+                    <h4>Android</h4>
+                    <ol>
+                        <li>Abre esta página con Chrome.</li>
+                        <li>Toca el menú <strong>⋮</strong>.</li>
+                        <li>Elige <strong>Instalar aplicación</strong>.</li>
+                    </ol>
+                    <p id="install-android-hint" class="install-hint"></p>
+                    <button type="button" id="install-android-btn" class="btn-primary-cta">Instalar ahora</button>
+                </section>
+                <section class="install-option">
+                    <h4>iPhone / iPad</h4>
+                    <ol>
+                        <li>Abre esta página con Safari.</li>
+                        <li>Toca <strong>Compartir</strong>.</li>
+                        <li>Elige <strong>Añadir a pantalla de inicio</strong>.</li>
+                    </ol>
+                    <p id="install-ios-hint" class="install-hint"></p>
+                    <button type="button" id="install-ios-btn" class="btn-secondary">Copiar enlace</button>
+                </section>
+            </div>
+            <div class="confirm-actions">
+                <button type="button" id="install-cancel" class="btn-secondary">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <div id="alert-modal" class="modal-overlay" style="display: none;" role="alertdialog" aria-modal="true" aria-labelledby="alert-title" aria-describedby="alert-message">
         <div class="modal-content confirm-modal-card card">
             <h3 id="alert-title" class="section-title">Aviso</h3>
@@ -313,7 +355,7 @@
         </div>
     </div>
 
-    <script src="script.js?v=2026-11-28T15-04-58Z"></script>
-    <script src="updater.js?v=2026-11-28T15-04-58Z"></script>
+    <script src="script.js?v=2026-11-28T15-08-51Z"></script>
+    <script src="updater.js?v=2026-11-28T15-08-51Z"></script>
 </body>
 </html>

@@ -1160,6 +1160,69 @@ function closeAlertModal() {
 
 if (alertAcceptBtn) alertAcceptBtn.addEventListener('click', closeAlertModal);
 
+// PWA install
+const installModal = document.getElementById('install-modal');
+const installBtn = document.getElementById('install-btn');
+const installCancelBtn = document.getElementById('install-cancel');
+const installAndroidBtn = document.getElementById('install-android-btn');
+const installIosBtn = document.getElementById('install-ios-btn');
+const installAndroidHint = document.getElementById('install-android-hint');
+const installIosHint = document.getElementById('install-ios-hint');
+let deferredInstallPrompt = null;
+
+function openInstallModal() {
+    if (installAndroidBtn) installAndroidBtn.style.display = deferredInstallPrompt ? 'inline-flex' : 'none';
+    if (installAndroidHint) {
+        installAndroidHint.textContent = deferredInstallPrompt
+            ? 'Tu navegador puede instalar la app directamente.'
+            : 'Si no aparece el botón, usa el menú ⋮ de Chrome.';
+    }
+    if (installIosHint) installIosHint.textContent = '';
+    installModal.style.display = 'flex';
+    focusModal(installModal);
+}
+
+function closeInstallModal() {
+    installModal.style.display = 'none';
+}
+
+if (installBtn) installBtn.addEventListener('click', openInstallModal);
+if (installCancelBtn) installCancelBtn.addEventListener('click', closeInstallModal);
+
+window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+});
+
+window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    closeInstallModal();
+    showAlertModal('Aplicación instalada', 'Ya puedes abrir Finanzas kei desde la pantalla de inicio.');
+});
+
+if (installAndroidBtn) {
+    installAndroidBtn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        const promptEvent = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        promptEvent.prompt();
+        await promptEvent.userChoice;
+        closeInstallModal();
+    });
+}
+
+if (installIosBtn) {
+    installIosBtn.addEventListener('click', async () => {
+        const url = location.href.split('?')[0];
+        try {
+            await navigator.clipboard.writeText(url);
+            if (installIosHint) installIosHint.textContent = 'Enlace copiado. Ábrelo en Safari para instalar.';
+        } catch (error) {
+            if (installIosHint) installIosHint.textContent = url;
+        }
+    });
+}
+
 document.getElementById('clear-filter').addEventListener('click', () => {
     if (transactions.length > 0) {
         openConfirmModal(
@@ -1388,6 +1451,7 @@ window.addEventListener('click', (event) => {
     if (event.target === confirmModal) closeConfirmModal();
     if (event.target === bcvModal) closeBcvModal();
     if (event.target === alertModal) closeAlertModal();
+    if (event.target === installModal) closeInstallModal();
 });
 
 window.addEventListener('keydown', (event) => {
@@ -1396,6 +1460,7 @@ window.addEventListener('keydown', (event) => {
         closeConfirmModal();
         closeBcvModal();
         closeAlertModal();
+        closeInstallModal();
         return;
     }
 
@@ -1471,11 +1536,37 @@ if (themeToggleBtn) {
 applyTheme(document.documentElement.dataset.theme || 'dark');
 
 // Offline status
+let wasOffline = false;
+let restoredTimer = null;
+
 function updateOfflineBanner() {
     const banner = document.getElementById('offline-banner');
     if (!banner) return;
-    banner.style.display = navigator.onLine ? 'none' : 'block';
+
+    const online = navigator.onLine;
+
+    if (!online) {
+        if (restoredTimer) {
+            clearTimeout(restoredTimer);
+            restoredTimer = null;
+        }
+        banner.textContent = 'Sin conexión · usando datos guardados';
+        banner.classList.remove('is-online');
+        banner.style.display = 'block';
+    } else if (wasOffline) {
+        banner.textContent = 'Conexión restablecida';
+        banner.classList.add('is-online');
+        banner.style.display = 'block';
+        restoredTimer = setTimeout(() => {
+            if (navigator.onLine) banner.style.display = 'none';
+        }, 3500);
+    } else {
+        banner.style.display = 'none';
+    }
+
+    wasOffline = !online;
 }
+
 window.addEventListener('online', updateOfflineBanner);
 window.addEventListener('offline', updateOfflineBanner);
 updateOfflineBanner();
