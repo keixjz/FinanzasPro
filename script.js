@@ -26,7 +26,6 @@ let debtSearchText = '';
 let chartRange = 'month'; // 'month' | 'week'
 let pendingConfirmAction = null;
 let flowChartInstance = null;
-let debtChartInstance = null;
 
 // DOM Elements
 const balanceEl = document.getElementById('balance');
@@ -380,12 +379,11 @@ function updateUI() {
     renderDebts();
     populateDebtSelect();
     renderSparklines();
-    updateCharts(balance, totalDebt);
+    updateCharts();
 }
 
-function updateCharts(balance, totalDebt) {
+function updateCharts() {
     const ctxFlow = document.getElementById('flowChart').getContext('2d');
-    const ctxDebt = document.getElementById('debtChart').getContext('2d');
     const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
 
     const { labels, values } = buildFlowChartSeries();
@@ -455,40 +453,6 @@ function updateCharts(balance, totalDebt) {
                         }
                     }
                 }
-            }
-        });
-    }
-
-    const safeBalance = balance > 0 ? balance : 0;
-    const doughnutData = (safeBalance === 0 && totalDebt === 0) ? [1, 0] : [safeBalance, totalDebt];
-
-    if (debtChartInstance) {
-        debtChartInstance.data.datasets[0].data = doughnutData;
-        debtChartInstance.update();
-    } else {
-        debtChartInstance = new Chart(ctxDebt, {
-            type: 'doughnut',
-            data: {
-                labels: ['Balance', 'Deuda'],
-                datasets: [{
-                    data: doughnutData,
-                    backgroundColor: ['rgba(255, 255, 255, 0.14)', primaryColor],
-                    borderColor: '#0f0f13',
-                    borderWidth: 3
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: '#15151b',
-                        borderColor: 'rgba(255,255,255,0.12)',
-                        borderWidth: 1
-                    }
-                },
-                cutout: '82%'
             }
         });
     }
@@ -633,7 +597,7 @@ document.querySelectorAll('.range-switch').forEach(btn => {
     btn.addEventListener('click', () => {
         chartRange = btn.dataset.range;
         document.querySelectorAll('.range-switch').forEach(b => b.classList.toggle('active', b === btn));
-        updateCharts(lastDashboardTotals.balance, lastDashboardTotals.totalDebt);
+        updateCharts();
     });
 });
 

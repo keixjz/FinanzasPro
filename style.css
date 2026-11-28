@@ -253,7 +253,7 @@ body {
 /* Middle Bento Row */
 .middle-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.8fr) minmax(175px, 0.68fr) minmax(295px, 1.05fr);
+    grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr);
     gap: 1rem;
     margin-bottom: 1.25rem;
     align-items: stretch;
@@ -359,51 +359,8 @@ body {
 .canvas-wrap {
     position: relative;
     flex: 1;
-    min-height: 220px;
+    min-height: 240px;
     width: 100%;
-}
-
-.debt-chart-card {
-    justify-content: center;
-    align-items: center;
-    padding: 1.25rem 1rem;
-    gap: 1rem;
-}
-
-.doughnut-wrap {
-    min-height: 170px;
-    max-height: 195px;
-    max-width: 175px;
-}
-
-.doughnut-legend {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    width: 100%;
-    max-width: 140px;
-}
-
-.legend-item {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    font-size: 0.78rem;
-    color: var(--text-muted);
-}
-
-.legend-bar {
-    width: 18px;
-    height: 5px;
-    border-radius: 3px;
-}
-
-.legend-balance {
-    background: rgba(255, 255, 255, 0.22);
-}
-
-.legend-debt {
-    background: var(--primary);
 }
 
 /* Form Card */
@@ -932,13 +889,9 @@ tr:last-child td {
 }
 
 /* Responsive Breakpoints */
-@media (max-width: 1060px) {
+@media (max-width: 960px) {
     .middle-grid {
-        grid-template-columns: 1fr 1fr;
-    }
-
-    .flow-chart-card {
-        grid-column: 1 / -1;
+        grid-template-columns: 1fr;
     }
 }
 

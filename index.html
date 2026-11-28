@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
     <div class="container">
@@ -63,7 +63,7 @@
             </div>
         </section>
 
-        <!-- Fila central: Gráfica de área + Dona Balance/Deuda + Nuevo Registro -->
+        <!-- Fila central: Gráfica de área + Nuevo Registro -->
         <section class="middle-grid">
             <div class="card chart-card flow-chart-card">
                 <div class="chart-card-header">
@@ -81,16 +81,6 @@
                 </div>
                 <div class="canvas-wrap">
                     <canvas id="flowChart"></canvas>
-                </div>
-            </div>
-
-            <div class="card chart-card debt-chart-card">
-                <div class="canvas-wrap doughnut-wrap">
-                    <canvas id="debtChart"></canvas>
-                </div>
-                <div class="doughnut-legend" aria-hidden="true">
-                    <div class="legend-item"><span class="legend-bar legend-balance"></span><span>Balance</span></div>
-                    <div class="legend-item"><span class="legend-bar legend-debt"></span><span>Deuda</span></div>
                 </div>
             </div>
 
@@ -279,6 +269,6 @@
         </div>
     </div>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=2"></script>
 </body>
 </html>
