@@ -17,12 +17,12 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#f03244">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <script>window.SITE_VERSION = "2026-11-28T17-23-37Z";</script>
+    <script>window.SITE_VERSION = "2026-11-28T17-33-25Z";</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="style.css?v=2026-11-28T17-23-37Z">
+    <link rel="stylesheet" href="style.css?v=2026-11-28T17-33-25Z">
 </head>
 <body>
     <div id="offline-banner" class="offline-banner" role="status" style="display: none;">Sin conexión · usando datos guardados</div>
@@ -138,13 +138,14 @@
                         <div class="form-group">
                             <label for="amount">Monto</label>
                             <div class="amount-currency-row">
-                                <input type="number" id="amount" step="0.01" min="0.01" placeholder="0.00" required>
+                                <input type="number" id="amount" step="any" min="0.01" placeholder="0.00" required>
                                 <select id="currency" aria-label="Moneda">
                                     <option value="USD">USD ($)</option>
+                                    <option value="VES">Bs (Bs.)</option>
                                     <option value="EUR">EUR (€)</option>
                                 </select>
                             </div>
-                            <div id="eur-preview" class="conversion-preview" style="display: none;"></div>
+                            <div id="conversion-preview" class="conversion-preview" style="display: none;"></div>
                         </div>
                         <div class="form-group">
                             <label for="tx-date-display">Fecha</label>
@@ -187,7 +188,14 @@
                         </div>
                         <div class="form-group">
                             <label for="debt-amount">Monto Pendiente</label>
-                            <input type="number" id="debt-amount" step="0.01" min="0.01" placeholder="0.00" required>
+                            <div class="amount-currency-row">
+                                <input type="number" id="debt-amount" step="any" min="0.01" placeholder="0.00" required>
+                                <select id="debt-currency" aria-label="Moneda de la deuda">
+                                    <option value="USD">USD ($)</option>
+                                    <option value="VES">Bs (Bs.)</option>
+                                </select>
+                            </div>
+                            <div id="debt-conversion-preview" class="conversion-preview" style="display: none;"></div>
                         </div>
                         <button type="submit" id="debt-submit" class="btn-primary-cta">Registrar Deuda</button>
                     </form>
@@ -202,7 +210,14 @@
                         </div>
                         <div class="form-group">
                             <label for="payment-amount">Monto a Abonar</label>
-                            <input type="number" id="payment-amount" step="0.01" min="0.01" placeholder="0.00" required>
+                            <div class="amount-currency-row">
+                                <input type="number" id="payment-amount" step="any" min="0.01" placeholder="0.00" required>
+                                <select id="payment-currency" aria-label="Moneda del abono">
+                                    <option value="USD">USD ($)</option>
+                                    <option value="VES">Bs (Bs.)</option>
+                                </select>
+                            </div>
+                            <div id="payment-conversion-preview" class="conversion-preview" style="display: none;"></div>
                         </div>
                         <button type="submit" class="btn-primary-cta">Realizar Abono</button>
                     </form>
@@ -405,7 +420,7 @@
         </div>
     </div>
 
-    <script src="script.js?v=2026-11-28T17-23-37Z"></script>
-    <script src="updater.js?v=2026-11-28T17-23-37Z"></script>
+    <script src="script.js?v=2026-11-28T17-33-25Z"></script>
+    <script src="updater.js?v=2026-11-28T17-33-25Z"></script>
 </body>
 </html>

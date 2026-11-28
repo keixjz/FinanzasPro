@@ -201,16 +201,20 @@ function formatCurrency(num) {
     }).format(fromCents(toCents(num)));
 }
 
-function formatVES(amountUsd) {
-    if (!bcvRateData || !bcvRateData.usdRate) return 'Bs. --';
-    const amountVes = fromCents(toCents(amountUsd * bcvRateData.usdRate));
-    const absRounded = Math.abs(amountVes) < 0.005 ? 0 : Math.abs(amountVes);
+function formatVesValue(amountVes) {
+    const rounded = fromCents(toCents(amountVes));
+    const absRounded = Math.abs(rounded) < 0.005 ? 0 : Math.abs(rounded);
     const formatted = new Intl.NumberFormat('es-VE', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     }).format(absRounded);
-    const sign = amountVes <= -0.005 ? '-' : '';
+    const sign = rounded <= -0.005 ? '-' : '';
     return `${sign}Bs. ${formatted}`;
+}
+
+function formatVES(amountUsd) {
+    if (!bcvRateData || !bcvRateData.usdRate) return 'Bs. --';
+    return formatVesValue(amountUsd * bcvRateData.usdRate);
 }
 
 function formatEUR(amountEur) {
@@ -227,9 +231,17 @@ function convertEurToUsd(amountEur) {
     return Math.round(usd * 100) / 100;
 }
 
+function convertVesToUsd(amountVes) {
+    if (!bcvRateData?.usdRate) return null;
+    return fromCents(toCents(amountVes / bcvRateData.usdRate));
+}
+
 function getOriginalCurrencyBadge(t) {
     if (t.originalCurrency === 'EUR' && t.originalAmount) {
         return `<span class="currency-tag">${formatEUR(t.originalAmount)}</span>`;
+    }
+    if (t.originalCurrency === 'VES' && t.originalAmount) {
+        return `<span class="currency-tag">${formatVesValue(t.originalAmount)}</span>`;
     }
     return '';
 }
@@ -261,9 +273,7 @@ function updateBcvBadge(statusText = null) {
     }
     const usdText = `$ Bs. ${formatRateCompact(bcvRateData.usdRate)}`;
     const eurText = bcvRateData.eurRate ? ` · € Bs. ${formatRateCompact(bcvRateData.eurRate)}` : '';
-    bcvRateValueEl.innerText = bcvRateData.isManual
-        ? `${usdText}${eurText} (Manual)`
-        : `${usdText}${eurText}`;
+    bcvRateValueEl.innerText = `${usdText}${eurText}`;
     if (bcvBadgeEl) {
         const eurFull = bcvRateData.eurRate ? ` | EUR: ${bcvRateData.eurRate}` : '';
         const dateInfo = bcvRateData.updatedAt ? ` | Fecha valor: ${bcvRateData.updatedAt}` : '';
@@ -276,6 +286,11 @@ function updateVESDisplay() {
     incomeVesEl.innerText = formatVES(lastDashboardTotals.income);
     expensesVesEl.innerText = formatVES(lastDashboardTotals.expenses);
     debtVesEl.innerText = formatVES(lastDashboardTotals.totalDebt);
+
+    // Los importes en Bs. se recalculan con la tasa vigente.
+    renderDebts();
+    populateDebtSelect();
+    updateDebtPaymentPreviews();
 }
 
 async function fetchPrimaryBcvRates() {
@@ -325,7 +340,7 @@ async function fetchBcvRate(forceAuto = false) {
     if (manualSameDay && !forceAuto) {
         updateBcvBadge();
         updateVESDisplay();
-        updateEurPreview();
+        updateConversionPreview();
         return;
     }
 
@@ -376,12 +391,12 @@ async function fetchBcvRate(forceAuto = false) {
         localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
         updateBcvBadge();
         updateVESDisplay();
-        updateEurPreview();
+        updateConversionPreview();
     } catch {
         if (bcvRateData?.usdRate) {
             updateBcvBadge();
             updateVESDisplay();
-            updateEurPreview();
+            updateConversionPreview();
         } else {
             updateBcvBadge('Sin conexión');
             updateVESDisplay();
@@ -667,7 +682,7 @@ function populateDebtSelect() {
     debts.forEach((d, index) => {
         const option = document.createElement('option');
         option.value = index;
-        option.textContent = `${d.desc} (${formatCurrency(d.amount)})`;
+        option.textContent = `${d.desc} (${formatCurrency(d.amount)} · ${formatVES(d.amount)})`;
         select.appendChild(option);
     });
 }
@@ -762,7 +777,7 @@ function resetTransactionForm() {
     formPanelTitle.innerText = 'Nuevo Registro';
     setTxDate(getLocalDateString());
     setTransactionType('income');
-    updateEurPreview();
+    updateConversionPreview();
     syncEditControls();
 }
 
@@ -771,6 +786,8 @@ function resetDebtForm() {
     editingDebtIndex = null;
     debtSubmitBtn.textContent = 'Registrar Deuda';
     formPanelTitle.innerText = 'Nueva Deuda';
+    debtCurrencyEl.value = 'USD';
+    updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl);
     syncEditControls();
 }
 
@@ -778,19 +795,21 @@ function startEditTransaction(index) {
     const t = transactions[index];
     if (!t) return;
 
-    const isEur = t.originalCurrency === 'EUR' && t.originalAmount;
+    const originalCurrency = (t.originalCurrency === 'EUR' || t.originalCurrency === 'VES') && t.originalAmount
+        ? t.originalCurrency
+        : 'USD';
 
     editingTransactionIndex = index;
     document.getElementById('desc').value = t.desc || '';
-    amountInputEl.value = isEur ? t.originalAmount : t.amount;
-    currencySelectEl.value = isEur ? 'EUR' : 'USD';
+    amountInputEl.value = originalCurrency === 'USD' ? t.amount : t.originalAmount;
+    currencySelectEl.value = originalCurrency;
     setTxDate(t.date || getLocalDateString());
     setTransactionType(t.type === 'expense' ? 'expense' : 'income');
 
     switchTab('transaction');
     formPanelTitle.innerText = 'Editar Movimiento';
     txSubmitBtn.textContent = 'Guardar Cambios';
-    updateEurPreview();
+    updateConversionPreview();
     syncEditControls();
     focusEditForm('desc');
 }
@@ -800,12 +819,15 @@ function startEditDebt(index) {
     if (!d) return;
 
     editingDebtIndex = index;
+    const isVes = d.enteredCurrency === 'VES' && bcvRateData?.usdRate;
     document.getElementById('debt-desc').value = d.desc || '';
-    document.getElementById('debt-amount').value = d.amount;
+    debtCurrencyEl.value = isVes ? 'VES' : 'USD';
+    debtAmountEl.value = isVes ? fromCents(toCents(d.amount * bcvRateData.usdRate)) : d.amount;
 
     switchTab('debt');
     formPanelTitle.innerText = 'Editar Deuda';
     debtSubmitBtn.textContent = 'Guardar Cambios';
+    updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl);
     syncEditControls();
     focusEditForm('debt-desc');
 }
@@ -892,7 +914,7 @@ function renderDebts() {
                 <span class="debt-status-dot">!</span>
                 <span>Pendiente</span>
             </div>
-            <div class="item-amount pending">${formatCurrency(d.amount)}</div>
+            <div class="item-amount pending">${formatCurrency(d.amount)}<small class="ves-equivalent">${formatVES(d.amount)}</small></div>
             <div class="row-actions">
                 <button type="button" class="delete-btn edit-btn row-action-btn" data-action="edit-debt" data-index="${originalIndex}" title="Editar deuda" aria-label="Editar deuda">${EDIT_ICON_SVG}<span class="action-label">Editar</span></button>
                 <button type="button" class="delete-btn trash-btn row-action-btn" data-action="delete-debt" data-index="${originalIndex}" title="Eliminar deuda" aria-label="Eliminar deuda">${TRASH_ICON_SVG}</button>
@@ -924,7 +946,13 @@ debtList.addEventListener('click', handleListAction);
 // Currency Preview & Type Toggles
 const amountInputEl = document.getElementById('amount');
 const currencySelectEl = document.getElementById('currency');
-const eurPreviewEl = document.getElementById('eur-preview');
+const conversionPreviewEl = document.getElementById('conversion-preview');
+const debtAmountEl = document.getElementById('debt-amount');
+const debtCurrencyEl = document.getElementById('debt-currency');
+const debtConversionPreviewEl = document.getElementById('debt-conversion-preview');
+const paymentAmountEl = document.getElementById('payment-amount');
+const paymentCurrencyEl = document.getElementById('payment-currency');
+const paymentConversionPreviewEl = document.getElementById('payment-conversion-preview');
 const typeHiddenEl = document.getElementById('type');
 const typeToggleBtns = document.querySelectorAll('.type-toggle-btn');
 
@@ -941,30 +969,88 @@ typeToggleBtns.forEach(btn => {
     btn.addEventListener('click', () => setTransactionType(btn.dataset.type));
 });
 
-function updateEurPreview() {
-    if (!eurPreviewEl || !currencySelectEl) return;
-    if (currencySelectEl.value !== 'EUR') {
-        eurPreviewEl.style.display = 'none';
-        eurPreviewEl.classList.remove('error');
+function hideConversionPreview(previewEl = conversionPreviewEl) {
+    if (!previewEl) return;
+    previewEl.style.display = 'none';
+    previewEl.classList.remove('error');
+}
+
+function showConversionError(message, previewEl = conversionPreviewEl) {
+    if (!previewEl) return;
+    previewEl.classList.add('error');
+    previewEl.innerText = message;
+    previewEl.style.display = 'block';
+}
+
+function updateConversionPreview() {
+    if (!conversionPreviewEl || !currencySelectEl) return;
+    const currency = currencySelectEl.value;
+    amountInputEl.placeholder = currency === 'VES' ? '0,00 Bs.' : currency === 'EUR' ? '0,00 €' : '0.00';
+
+    if (currency === 'USD') {
+        hideConversionPreview();
         return;
     }
 
     const rawAmount = parseFloat(amountInputEl.value) || 0;
-    if (!bcvRateData?.usdRate || !bcvRateData?.eurRate) {
-        eurPreviewEl.classList.add('error');
-        eurPreviewEl.innerText = 'Sin tasa BCV para convertir €. Verifica tu conexión o ajústala arriba.';
-        eurPreviewEl.style.display = 'block';
+
+    if (currency === 'VES') {
+        if (!bcvRateData?.usdRate) {
+            showConversionError('Sin tasa BCV para convertir Bs. Verifica tu conexión o ajústala arriba.');
+            return;
+        }
+        conversionPreviewEl.classList.remove('error');
+        const convertedUsd = convertVesToUsd(rawAmount);
+        conversionPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa ${formatRateCompact(bcvRateData.usdRate)} Bs./$`;
+        conversionPreviewEl.style.display = 'block';
         return;
     }
 
-    eurPreviewEl.classList.remove('error');
+    if (!bcvRateData?.usdRate || !bcvRateData?.eurRate) {
+        showConversionError('Sin tasa BCV para convertir €. Verifica tu conexión o ajústala arriba.');
+        return;
+    }
+
+    conversionPreviewEl.classList.remove('error');
     const convertedUsd = convertEurToUsd(rawAmount);
-    eurPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD (${formatVES(convertedUsd)})`;
-    eurPreviewEl.style.display = 'block';
+    conversionPreviewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD (${formatVES(convertedUsd)})`;
+    conversionPreviewEl.style.display = 'block';
 }
 
-amountInputEl.addEventListener('input', updateEurPreview);
-currencySelectEl.addEventListener('change', updateEurPreview);
+function updateSimpleConversionPreview(amountEl, currencyEl, previewEl) {
+    if (!amountEl || !currencyEl || !previewEl) return;
+    const isVes = currencyEl.value === 'VES';
+    amountEl.placeholder = isVes ? '0,00 Bs.' : '0.00';
+
+    if (!isVes) {
+        hideConversionPreview(previewEl);
+        return;
+    }
+
+    if (!bcvRateData?.usdRate) {
+        showConversionError('Sin tasa BCV para convertir Bs. Verifica tu conexión o ajústala arriba.', previewEl);
+        return;
+    }
+
+    previewEl.classList.remove('error');
+    const rawAmount = parseFloat(amountEl.value) || 0;
+    const convertedUsd = convertVesToUsd(rawAmount);
+    previewEl.innerText = `≈ ${formatCurrency(convertedUsd)} USD · tasa ${formatRateCompact(bcvRateData.usdRate)} Bs./$`;
+    previewEl.style.display = 'block';
+}
+
+function updateDebtPaymentPreviews() {
+    updateConversionPreview();
+    updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl);
+    updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl);
+}
+
+amountInputEl.addEventListener('input', updateConversionPreview);
+currencySelectEl.addEventListener('change', updateConversionPreview);
+debtAmountEl.addEventListener('input', () => updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl));
+debtCurrencyEl.addEventListener('change', () => updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl));
+paymentAmountEl.addEventListener('input', () => updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl));
+paymentCurrencyEl.addEventListener('change', () => updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl));
 
 // Range Toggle Handlers (Mes / Semana)
 document.querySelectorAll('.range-switch').forEach(btn => {
@@ -994,7 +1080,14 @@ transactionForm.addEventListener('submit', (e) => {
     if (currency === 'EUR') {
         const converted = convertEurToUsd(rawAmount);
         if (converted === null) {
-            updateEurPreview();
+            updateConversionPreview();
+            return;
+        }
+        finalUsdAmount = converted;
+    } else if (currency === 'VES') {
+        const converted = convertVesToUsd(rawAmount);
+        if (converted === null) {
+            updateConversionPreview();
             return;
         }
         finalUsdAmount = converted;
@@ -1008,7 +1101,7 @@ transactionForm.addEventListener('submit', (e) => {
         type: selectedType,
         date: localDate,
         originalCurrency: currency,
-        ...(currency === 'EUR' ? { originalAmount: rawAmount } : {})
+        ...(currency === 'EUR' || currency === 'VES' ? { originalAmount: rawAmount } : {})
     };
 
     if (editingTransactionIndex !== null && transactions[editingTransactionIndex]) {
@@ -1028,13 +1121,23 @@ debtForm.addEventListener('submit', (e) => {
     e.preventDefault();
 
     const desc = document.getElementById('debt-desc').value;
-    const amount = fromCents(toCents(parseFloat(document.getElementById('debt-amount').value)));
+    const rawAmount = parseFloat(debtAmountEl.value);
+    const currency = debtCurrencyEl.value;
+    let amount = fromCents(toCents(rawAmount));
+    if (currency === 'VES') {
+        const converted = convertVesToUsd(rawAmount);
+        if (converted === null) {
+            updateSimpleConversionPreview(debtAmountEl, debtCurrencyEl, debtConversionPreviewEl);
+            return;
+        }
+        amount = converted;
+    }
     if (amount <= 0) return;
 
     if (editingDebtIndex !== null && debts[editingDebtIndex]) {
-        debts[editingDebtIndex] = { ...debts[editingDebtIndex], desc, amount };
+        debts[editingDebtIndex] = { ...debts[editingDebtIndex], desc, amount, enteredCurrency: currency };
     } else {
-        debts.push({ id: Date.now(), desc, amount });
+        debts.push({ id: Date.now(), desc, amount, enteredCurrency: currency });
     }
 
     saveData();
@@ -1051,26 +1154,43 @@ paymentForm.addEventListener('submit', (e) => {
     const debt = debts[debtIndex];
     if (debtIndex === '' || !debt) return;
 
-    const paymentCents = toCents(parseFloat(document.getElementById('payment-amount').value));
+    const rawPayment = parseFloat(paymentAmountEl.value);
+    const paymentCurrency = paymentCurrencyEl.value;
+    let paymentUsd = fromCents(toCents(rawPayment));
+    if (paymentCurrency === 'VES') {
+        const converted = convertVesToUsd(rawPayment);
+        if (converted === null) {
+            updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl);
+            return;
+        }
+        paymentUsd = converted;
+    }
+
+    const paymentCents = toCents(paymentUsd);
     const debtCents = toCents(debt.amount);
     if (paymentCents <= 0) return;
 
     if (paymentCents > debtCents) {
+        const enteredAmount = paymentCurrency === 'VES'
+            ? `${formatVesValue(rawPayment)} (≈ ${formatCurrency(paymentUsd)})`
+            : formatCurrency(paymentUsd);
         showAlertModal(
             'No se puede realizar el abono',
-            `El monto ingresado (${formatCurrency(fromCents(paymentCents))}) supera el saldo pendiente de la deuda (${formatCurrency(debt.amount)}). Ingresa un monto menor o igual al saldo.`
+            `El monto ingresado (${enteredAmount}) supera el saldo pendiente de la deuda (${formatCurrency(debt.amount)} · ${formatVES(debt.amount)}). Ingresa un monto menor o igual al saldo.`
         );
         return;
     }
 
     debt.amount = fromCents(debtCents - paymentCents);
-    const amountToPay = fromCents(paymentCents);
+    const amountToPay = paymentUsd;
 
     transactions.push({
         desc: `Abono a deuda: ${debt.desc}`,
         amount: amountToPay,
         type: 'expense',
-        date: getLocalDateString()
+        date: getLocalDateString(),
+        originalCurrency: paymentCurrency,
+        ...(paymentCurrency === 'VES' ? { originalAmount: fromCents(toCents(rawPayment)) } : {})
     });
 
     if (debt.amount <= 0) {
@@ -1083,6 +1203,8 @@ paymentForm.addEventListener('submit', (e) => {
     saveData();
     updateUI();
     paymentForm.reset();
+    paymentCurrencyEl.value = 'USD';
+    updateSimpleConversionPreview(paymentAmountEl, paymentCurrencyEl, paymentConversionPreviewEl);
     switchTab('transaction');
 });
 
@@ -1985,7 +2107,7 @@ bcvForm.addEventListener('submit', (e) => {
     localStorage.setItem('bcvRateData', JSON.stringify(bcvRateData));
     updateBcvBadge();
     updateVESDisplay();
-    updateEurPreview();
+    updateConversionPreview();
     closeBcvModal();
 });
 
