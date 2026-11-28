@@ -1179,6 +1179,7 @@ const authSendBtn = document.getElementById('auth-send');
 const authHaveAccountBtn = document.getElementById('auth-have-account');
 const authCreateAccountBtn = document.getElementById('auth-create-account');
 const authBackBtn = document.getElementById('auth-back');
+const authRecoverBtn = document.getElementById('auth-recover');
 const authOfflineBtn = document.getElementById('auth-offline');
 const authSavePasswordBtn = document.getElementById('auth-save-password');
 const authSyncNowBtn = document.getElementById('auth-sync-now');
@@ -1241,6 +1242,7 @@ if (authCancelBtn) authCancelBtn.addEventListener('click', () => closeAuthModal(
 if (authHaveAccountBtn) authHaveAccountBtn.addEventListener('click', () => showAuthForm('login'));
 if (authCreateAccountBtn) authCreateAccountBtn.addEventListener('click', () => showAuthForm('signup'));
 if (authBackBtn) authBackBtn.addEventListener('click', showAuthChoice);
+if (authRecoverBtn) authRecoverBtn.addEventListener('click', recoverPassword);
 if (authOfflineBtn) {
     authOfflineBtn.addEventListener('click', () => {
         authGateDismissed = true;
@@ -1627,7 +1629,7 @@ async function readAuthError(response) {
     }
 
     if (/invalid login credentials/i.test(message)) return 'Correo o contraseña incorrectos.';
-    if (/user already registered/i.test(message)) return 'Ya existe una cuenta con ese correo. Inicia sesión.';
+    if (/user already registered/i.test(message)) return 'Ya existe una cuenta con ese correo. Inicia sesión o usa “Olvidaste tu contraseña”.';
     if (/password should be at least/i.test(message)) return 'La contraseña debe tener al menos 6 caracteres.';
     if (/unable to validate email/i.test(message)) return 'El correo no es válido.';
     return message;
@@ -1721,6 +1723,28 @@ async function signUpWithPassword() {
     }
 }
 
+async function recoverPassword() {
+    const email = document.getElementById('auth-email')?.value.trim();
+    const status = document.getElementById('auth-status');
+    if (!email) {
+        if (status) status.textContent = 'Escribe tu correo para recuperar la contraseña.';
+        document.getElementById('auth-email')?.focus();
+        return;
+    }
+    if (status) status.textContent = 'Enviando enlace de recuperación...';
+    try {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/recover`, {
+            method: 'POST',
+            headers: sbHeaders(),
+            body: JSON.stringify({ email, redirect_to: `${location.origin}${location.pathname}` })
+        });
+        if (!response.ok) throw new Error(await readAuthError(response));
+        if (status) status.textContent = `Si existe una cuenta con ${email}, te enviamos un enlace para crear una contraseña nueva.`;
+    } catch (error) {
+        if (status) status.textContent = error.message || 'No se pudo enviar el enlace de recuperación.';
+    }
+}
+
 async function saveAccountPassword() {
     const password = document.getElementById('auth-new-password')?.value;
     const status = document.getElementById('auth-sync-status');
@@ -1752,6 +1776,7 @@ function consumeAuthHash() {
     const params = new URLSearchParams(hash);
     const accessToken = params.get('access_token');
     if (!accessToken) return false;
+    const isRecovery = params.get('type') === 'recovery';
 
     saveAuthSession({
         access_token: accessToken,
@@ -1762,7 +1787,17 @@ function consumeAuthHash() {
     history.replaceState(null, '', location.pathname + location.search);
     authRequired = false;
     closeAuthModal({ force: true });
-    showAlertModal('Sesión iniciada', 'Tus movimientos se están sincronizando con tu cuenta.');
+
+    if (isRecovery) {
+        setTimeout(() => {
+            openAuthModal();
+            setCloudStatus('Escribe tu nueva contraseña y guárdala para entrar con ella.');
+            const input = document.getElementById('auth-new-password');
+            if (input) input.focus();
+        }, 100);
+    } else {
+        showAlertModal('Sesión iniciada', 'Tus movimientos se están sincronizando con tu cuenta.');
+    }
     syncNow();
     return true;
 }
