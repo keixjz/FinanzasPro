@@ -85,25 +85,30 @@ body {
 .brand-logo {
     display: inline-flex;
     align-items: center;
-    gap: 0.65rem;
     color: var(--text-main);
     text-decoration: none;
 }
 
-.brand-mark {
-    width: 42px;
-    height: 42px;
-    flex: 0 0 auto;
-    display: block;
-}
-
 .brand-wordmark {
+    position: relative;
     display: inline-flex;
     align-items: baseline;
-    font-size: 1.6rem;
+    padding-bottom: 0.3rem;
+    font-size: 1.75rem;
     font-weight: 700;
-    letter-spacing: -0.8px;
+    letter-spacing: -0.9px;
     line-height: 1;
+}
+
+.brand-wordmark::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 1.7rem;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--primary);
 }
 
 .brand-konta { color: var(--text-main); }
@@ -113,17 +118,17 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.75rem;
     margin-bottom: 1.2rem;
 }
 
-.brand-mark-large {
-    width: 56px;
-    height: 56px;
+.brand-wordmark-large {
+    font-size: 2.4rem;
+    padding-bottom: 0.36rem;
 }
 
-.brand-wordmark-large {
-    font-size: 2rem;
+.brand-wordmark-large::after {
+    width: 2.2rem;
+    height: 3px;
 }
 
 .bcv-badge {
