@@ -2380,7 +2380,7 @@ function applyTheme(theme) {
     }
 
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', next === 'light' ? '#f5f6f8' : '#060608');
+    if (meta) meta.setAttribute('content', '#060608');
 }
 
 const themeToggleBtn = document.getElementById('theme-toggle');
@@ -2440,6 +2440,7 @@ function scheduleSplashHide() {
     const remaining = Math.max(0, 800 - (Date.now() - splashStartedAt));
     setTimeout(() => {
         splashScreen.classList.add('is-hidden');
+        document.body.classList.add('app-ready');
         setTimeout(() => { splashScreen.style.display = 'none'; }, 450);
     }, remaining);
 }
