@@ -2937,11 +2937,26 @@ function checkAndRefreshBcvRates() {
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
         checkAndRefreshBcvRates();
+        if (authSession) syncNow();
     }
 });
 
-window.addEventListener('focus', checkAndRefreshBcvRates);
+window.addEventListener('focus', () => {
+    checkAndRefreshBcvRates();
+    if (authSession) syncNow();
+});
+
+window.addEventListener('pageshow', () => {
+    if (authSession) syncNow();
+});
 setInterval(checkAndRefreshBcvRates, BCV_REFRESH_INTERVAL_MS);
+
+// Mantiene el PC y el iPhone al día aunque la app quede abierta.
+setInterval(() => {
+    if (document.visibilityState === 'visible' && navigator.onLine && authSession) {
+        syncNow();
+    }
+}, 60000);
 
 // Theme
 function applyTheme(theme) {
